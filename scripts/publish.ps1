@@ -1,7 +1,9 @@
 ﻿#requires -Version 5.1
 # Gera (e opcionalmente publica no GitHub Releases) os pacotes assinados THC e STD.
 # Roda SOMENTE no PC de desenvolvimento. A chave privada e o login do GitHub nunca saem deste PC.
-param([string]$Version = '', [string]$Repo = '', [switch]$OnlyLocal)
+# 2.2.4: -Simple (padrão do PUBLICAR_UPDATE.bat) não pergunta nada: versão do Directory.Build.props, notas do
+# docs\MUDANCAS-<versão>.txt, só gera, e monta dist\Releases\<versão>\PARA-O-GITHUB com o que arrastar para a Release.
+param([string]$Version = '', [string]$Repo = '', [switch]$OnlyLocal, [string]$Notes = '', [string]$NotesFile = '', [switch]$Simple)
 $ErrorActionPreference = 'Stop'
 $r = Split-Path $PSScriptRoot
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
@@ -43,19 +45,28 @@ try {
 
     # 3. Versão e notas
     $cur = ([xml](Get-Content (Join-Path $r 'Directory.Build.props'))).Project.PropertyGroup.VeyonSyncVersion.'#text'
+    if (-not $Version -and $Simple) { $Version = "$cur" }
     if (-not $Version) { $Version = Read-Host "Versão a gerar (atual no projeto: $cur, ex.: 2.1.1 ou 2.2.0-beta.1)" }
     $Version = $Version.Trim().TrimStart('v')
     if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "Versão inválida: $Version" }
     $pre = $Version.Contains('-')
     $outDir = Join-Path $relRoot $Version
     if (Test-Path $outDir) { throw "Já existem pacotes da versão $Version em $outDir. Use outra versão (nada foi sobrescrito)." }
-    Write-Host 'Notas da atualização (o que mudou). Termine com uma linha vazia:' -ForegroundColor Cyan
-    $lines = @(); while ($true) { $l = Read-Host; if ([string]::IsNullOrWhiteSpace($l)) { break }; $lines += $l }
-    $notes = ($lines -join "`r`n"); if (-not $notes) { $notes = "Veyon Sync $Version" }
+    $changes = Join-Path $r ("docs\MUDANCAS-{0}.txt" -f $Version.Split('-')[0])
+    if ($Notes) { $notes = $Notes }
+    elseif ($NotesFile -and (Test-Path $NotesFile)) { $notes = Get-Content $NotesFile -Raw -Encoding UTF8 }
+    elseif ($Simple -and (Test-Path $changes)) { $notes = Get-Content $changes -Raw -Encoding UTF8; Log "Notas: $changes" }
+    elseif ($Simple) { $notes = "Veyon Sync $Version" }
+    else {
+        Write-Host 'Notas da atualização (o que mudou). Termine com uma linha vazia:' -ForegroundColor Cyan
+        $lines = @(); while ($true) { $l = Read-Host; if ([string]::IsNullOrWhiteSpace($l)) { break }; $lines += $l }
+        $notes = ($lines -join "`r`n")
+    }
+    if (-not $notes) { $notes = "Veyon Sync $Version" }
 
     # 4. Publicar ou só gerar?
     $publish = $false
-    if (-not $OnlyLocal) {
+    if (-not $OnlyLocal -and -not $Simple) {
         $m = Read-Host '[1] Só gerar os pacotes neste PC   [2] Gerar e publicar no GitHub Releases   (1/2)'
         $publish = ($m -eq '2')
     }
@@ -112,6 +123,39 @@ try {
     }
     $sumLines | Set-Content (Join-Path $outDir 'SHA256SUMS.txt') -Encoding ASCII
     Log "Instalador completo, THC e STD prontos em $outDir" 'Green'
+
+    # 6.3 Pasta pronta para arrastar na página da Release (só o que vai para o GitHub + instruções).
+    $gh = Join-Path $outDir 'PARA-O-GITHUB'
+    New-Item -ItemType Directory -Force $gh | Out-Null
+    foreach ($f in @($installer, $thc, $std, (Join-Path $outDir 'SHA256SUMS.txt'))) { Copy-Item $f $gh -Force }
+    if (-not $Repo -and (Test-Path $repoFile)) { $Repo = (Get-Content $repoFile -Raw).Trim() }
+    $how = @"
+COMO PUBLICAR A VERSAO $Version NO GITHUB (uma vez por versao)
+
+1. Abra https://github.com/$Repo/releases/new
+2. Em "Choose a tag" digite  v$Version  e clique em "Create new tag".
+3. Titulo:  Veyon Sync $Version
+4. Na descricao, cole o conteudo de notas.txt (fica na pasta de cima).
+5. Arraste OS 4 ARQUIVOS desta pasta para "Attach binaries":
+     VeyonSync-Instalacao-win-x64.zip      (instalacao nova / pendrive)
+     VeyonSync-THC-$Version-win-x64.vsupd  (atualizacao do professor - e este que o THC baixa)
+     VeyonSync-STD-$Version-win-x64.vsupd  (atualizacao dos alunos)
+     SHA256SUMS.txt
+$(if ($pre) { "6. Esta e uma versao de TESTE: marque ""Set as a pre-release"".`r`n7. Clique em ""Publish release""." } else { "6. Clique em ""Publish release""." })
+
+DEPOIS DE PUBLICAR
+- Cada THC procura atualizacao sozinho (2 minutos apos ligar e a cada 6 horas).
+- Quando achar, aparece o aviso "Veyon Sync $Version disponivel" na bandeja e a faixa ATUALIZAR AGORA no painel.
+- O professor clica, confirma o aviso do Windows, e pronto: baixa, confere a assinatura, faz backup e instala.
+  Se algo falhar, a versao anterior volta sozinha. O computador nao reinicia.
+- Os alunos (STD) sao atualizados pelo THC: THC -> Atualizacoes -> "Distribuir para os selecionados".
+
+NAO renomeie os arquivos .vsupd: o THC procura exatamente esse nome.
+"@
+    Set-Content -Path (Join-Path $gh 'COMO-PUBLICAR.txt') -Value $how -Encoding UTF8
+    Copy-Item $nf (Join-Path $gh 'notas.txt') -Force
+    Log "Pasta para o GitHub: $gh" 'Green'
+    if ($Simple) { try { Invoke-Item $gh } catch { } }
 
     # 7. Publicação com confirmação final
     if ($publish) {

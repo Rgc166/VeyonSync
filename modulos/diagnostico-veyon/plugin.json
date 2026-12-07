@@ -1,0 +1,12 @@
+{
+  "id": "diagnostico-veyon",
+  "name": "Diagnóstico do Veyon",
+  "version": "1.0.0",
+  "description": "Confere serviços, portas, versões e rede deste computador e salva um relatório na Área de Trabalho. Só lê; não altera nada.",
+  "category": "Diagnostics",
+  "entry": "diagnostico.ps1",
+  "args": "",
+  "requiresAdmin": false,
+  "minVersion": "2.2.4",
+  "requires": []
+}

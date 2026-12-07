@@ -33,6 +33,9 @@ public partial class MainWindow : Window
         ShowPage(vm.Page);
     }
 
+    /// <summary>2.2.3: abre direto em uma página (usado pelo Quick Panel: "--page 6" = Integração Veyon).</summary>
+    public void GoTo(int page) { if (page >= 0 && page < pages.Length) vm.Page = page; }
+
     /// <summary>Em 1366×768 com 125%/150% a janela padrão não cabe: ajusta à área de trabalho.</summary>
     void FitToScreen()
     {

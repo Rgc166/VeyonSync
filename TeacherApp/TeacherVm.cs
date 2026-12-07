@@ -278,6 +278,51 @@ public sealed class TeacherVm : ObservableObject
     public string CodeInfo { get => codeInfo; set => Set(ref codeInfo, value); }
     DateTimeOffset? codeExpires;
 
+    // 2.2.3 — credenciamento automático: o código se renova sozinho a cada computador credenciado.
+    bool pairingActive; int pairingCount; string pairingLast = ""; double codeLeftPct;
+    public bool PairingActive
+    {
+        get => pairingActive;
+        set { Set(ref pairingActive, value); Raise(nameof(PairingPaused)); Raise(nameof(PairingStateText)); Raise(nameof(PairingHint)); }
+    }
+    public bool PairingPaused => !PairingActive;
+    public string PairingStateText => PairingActive ? "CREDENCIAMENTO ABERTO" : "CREDENCIAMENTO PARADO";
+    public string PairingHint => PairingActive
+        ? "Digite este código no aluno. Quando ele for credenciado, um código novo aparece aqui sozinho."
+        : "Nenhum computador novo consegue se credenciar agora. Os já credenciados continuam funcionando.";
+    public int PairingCount { get => pairingCount; set { Set(ref pairingCount, value); Raise(nameof(PairingCountText)); } }
+    public string PairingCountText => PairingCount == 0 ? "nenhum computador nesta sessão" : PairingCount == 1 ? "1 computador nesta sessão" : $"{PairingCount} computadores nesta sessão";
+    public string PairingLast { get => pairingLast; set => Set(ref pairingLast, value); }
+    /// <summary>Quanto falta para o código atual expirar (0–100), para a régua de validade.</summary>
+    public double CodeLeftPct { get => codeLeftPct; set => Set(ref codeLeftPct, value); }
+    public IReadOnlyList<string> CodeA => Code.Length == 8 ? Code[..4].Select(ch => ch.ToString()).ToList() : Array.Empty<string>();
+    public IReadOnlyList<string> CodeB => Code.Length == 8 ? Code[4..].Select(ch => ch.ToString()).ToList() : Array.Empty<string>();
+
+    void ApplyPairing(PairingInfo? p)
+    {
+        if (p == null) return;
+        var newCode = p.Code ?? "";
+        if (PairingActive && p.Active && Code != "" && newCode != "" && newCode != Code && p.EnrolledInSession > PairingCount)
+            Notice.Ok($"{p.LastMachine ?? "Computador"} credenciado. Código novo já disponível.");
+        PairingActive = p.Active;
+        if (Code != newCode) { Code = newCode; Raise(nameof(CodeA)); Raise(nameof(CodeB)); }
+        codeExpires = p.Expires;
+        PairingCount = p.EnrolledInSession;
+        PairingLast = p.LastMachine == null ? "" : $"último: {p.LastMachine}" + (p.LastAt is { } t ? $" às {t.ToLocalTime():HH:mm}" : "");
+        UpdateCodeClock();
+    }
+
+    void UpdateCodeClock()
+    {
+        if (!PairingActive || codeExpires == null) { CodeInfo = ""; CodeLeftPct = 0; return; }
+        var left = codeExpires.Value - DateTimeOffset.Now;
+        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+        CodeLeftPct = Math.Clamp(left.TotalMinutes / 15.0 * 100, 0, 100);
+        CodeInfo = left.TotalSeconds < 60 ? "troca em menos de 1 min" : $"vale por mais {Math.Ceiling(left.TotalMinutes):0} min · uso único";
+    }
+
+    async Task LoadPairingAsync() => ApplyPairing(await Api.CallAsync<PairingInfo>("pairing.status"));
+
     // ---------------- Histórico ----------------
     public ObservableCollection<HistoryRow> History { get; } = new();
     public string[] Periods { get; } = { "Hoje", "Últimos 7 dias", "Últimos 30 dias", "Tudo", "Personalizado" };
@@ -408,6 +453,8 @@ public sealed class TeacherVm : ObservableObject
     public ICommand RefreshCmd { get; }
     public ICommand CollectAllCmd { get; }
     public ICommand NewCodeCmd { get; }
+    public ICommand StartPairingCmd { get; }
+    public ICommand StopPairingCmd { get; }
     public ICommand CopyCodeCmd { get; }
     public ICommand CopyUrlCmd { get; }
     public ICommand ExportLinkCmd { get; }
@@ -451,9 +498,13 @@ public sealed class TeacherVm : ObservableObject
     /// <summary>Atualização deste professor (GitHub/arquivo).</summary>
     public ReleaseVm Release { get; }
 
+    /// <summary>Extensões instaláveis (VeyonSync ToolKit), independentes do Core.</summary>
+    public ExtensionsVm Ext { get; }
+
     public TeacherVm()
     {
         Release = new ReleaseVm(Api, thc: true);
+        Ext = new ExtensionsVm(() => Release.Status?.Settings.Repo is { Length: > 0 } r ? r : (PublisherKey.DefaultRepo ?? ""), () => Release.IncludePrerelease);
         Release.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ReleaseVm.RepoDirty)) Raise(nameof(SettingsDirty)); };
         Form.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TeacherSettingsForm.Dirty)) Raise(nameof(SettingsDirty)); };
         Changes.CollectionChanged += (_, _) => { foreach (var n in new[] { nameof(AddCount), nameof(UpdateCount), nameof(SameCount), nameof(ConflictCount), nameof(HasConflicts) }) Raise(n); };
@@ -463,7 +514,19 @@ public sealed class TeacherVm : ObservableObject
         GoCmd = new RelayCommand(p => Page = int.Parse((string)p!, CultureInfo.InvariantCulture));
         RefreshCmd = new AsyncCommand(_ => RefreshAsync());
         CollectAllCmd = new AsyncCommand(_ => RequestCollectAsync(null));
-        NewCodeCmd = new AsyncCommand(_ => NewCodeAsync());
+        NewCodeCmd = new AsyncCommand(_ => NewCodeAsync(), _ => PairingActive);
+        StartPairingCmd = new AsyncCommand(async _ =>
+        {
+            ApplyPairing(await Api.CallAsync<PairingInfo>("pairing.start"));
+            Notice.Ok("Credenciamento aberto. O código se renova sozinho a cada computador.");
+        }, _ => PairingPaused);
+        StopPairingCmd = new AsyncCommand(async _ =>
+        {
+            if (!ThemedDialog.Confirm("Parar credenciamento", "O código atual deixa de valer e nenhum computador novo consegue se credenciar.",
+                    warning: "Os computadores já credenciados, os certificados e o histórico não são alterados.", primary: "Parar credenciamento")) return;
+            ApplyPairing(await Api.CallAsync<PairingInfo>("pairing.stop"));
+            Notice.Info("Credenciamento parado. Clique em Iniciar para abrir de novo.");
+        }, _ => PairingActive);
         CopyCodeCmd = new RelayCommand(_ => Clip.Copy(Code, "Código copiado"), _ => HasCode);
         CopyUrlCmd = new RelayCommand(_ => Clip.Copy(Link?.Url, "Endereço copiado"));
         ExportLinkCmd = new AsyncCommand(_ => ExportLinkAsync());
@@ -556,14 +619,14 @@ public sealed class TeacherVm : ObservableObject
         {
             switch (Page)
             {
-                case 3: Link = await Api.CallAsync<LinkPreview>("link.preview"); break;
+                case 3: Link = await Api.CallAsync<LinkPreview>("link.preview"); await LoadPairingAsync(); break;
                 case 4: await LoadChoicesAsync(); await LoadHistoryAsync(); break;
                 case 5: await LoadChoicesAsync(); await LoadErrorsAsync(); break;
                 case 6:
                     await VeyonStatusAsync(); await LoadBackupsAsync(); await LoadPeersAsync();
                     if (!PreviewLoaded && CliOk) await PreviewAsync();
                     break;
-                case 7: await LoadUpdatesAsync(); BuildTargets(); break;
+                case 7: _ = Ext.OnOpenAsync(); await LoadUpdatesAsync(); BuildTargets(); break;
                 case 8: if (!SettingsDirty) Settings = await Api.CallAsync<TeacherSettings>("settings.get") ?? new TeacherSettings(); break;
             }
         }
@@ -582,12 +645,8 @@ public sealed class TeacherVm : ObservableObject
         {
             Overview = await Api.CallAsync<TeacherOverview>("overview", null, TimeSpan.FromSeconds(15));
             ServiceError = "";
-            if (codeExpires != null)
-            {
-                var left = codeExpires.Value - DateTimeOffset.Now;
-                CodeInfo = left > TimeSpan.Zero ? $"Expira em {left.Minutes} min {left.Seconds:00} s · uso único" : "Código expirado. Gere outro.";
-                if (left <= TimeSpan.Zero) { Code = ""; codeExpires = null; }
-            }
+            // 2.2.3: na tela de credenciamento o estado vem do serviço a cada ciclo (código novo aparece sozinho).
+            if (Page == 3) await LoadPairingAsync(); else UpdateCodeClock();
             if (Page == 7) RefreshTargets();
         }
         catch (Exception e) { ServiceError = "Serviço do professor indisponível: " + e.Message; }
@@ -608,11 +667,9 @@ public sealed class TeacherVm : ObservableObject
     // ---------------- Credenciamento ----------------
     async Task NewCodeAsync()
     {
-        if (HasCode && !Notice.Confirm("Gerar um código novo invalida o código atual. Continuar?", "Novo código")) return;
-        var r = await Api.CallAsync("code.new");
-        Code = r?["code"]?.GetValue<string>() ?? "";
-        codeExpires = r?["expires"] is JsonNode n ? n.GetValue<DateTimeOffset>() : DateTimeOffset.Now.AddMinutes(15);
-        CodeInfo = "Expira em 15 min · uso único";
+        if (HasCode && !Notice.Confirm("Trocar o código invalida o código atual. Continuar?", "Trocar código")) return;
+        await Api.CallAsync("code.new");
+        await LoadPairingAsync();
     }
 
     async Task ExportLinkAsync()

@@ -1,4 +1,4 @@
-<UserControl x:Class="VeyonSync.TeacherApp.Views.MapView"
+﻿<UserControl x:Class="VeyonSync.TeacherApp.Views.MapView" Focusable="True" PreviewKeyDown="MapKeyDown"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <DockPanel Margin="28,14,16,16">
@@ -26,7 +26,7 @@
             </StackPanel>
             <StackPanel Margin="0,0,16,0">
                 <TextBlock Style="{StaticResource H1}" Text="Mapa da sala"/>
-                <TextBlock Style="{StaticResource Muted}" Text="Fileiras em colunas, computadores de cima para baixo. As posições acompanham a identidade do computador (mudar o IP não muda o lugar)."/>
+                <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Text="Clique nos computadores para selecionar (ou use Selecionar todos) e escolha uma ação. Duplo clique abre a tela do aluno; botão direito mostra todas as ações."/>
             </StackPanel>
         </DockPanel>
 
@@ -52,9 +52,49 @@
             </WrapPanel>
         </WrapPanel>
 
+
+        <!-- 2.2.6: ações do Veyon e do Veyon Sync para os computadores selecionados -->
+        <Border x:Name="ActionBar" DockPanel.Dock="Top" Style="{StaticResource Card}" Padding="12,10,12,4" Margin="0,0,0,10">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,14,6" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource AccentSoft}" CornerRadius="8" Padding="10,5" Margin="0,0,8,0">
+                        <TextBlock x:Name="SelText" Text="Nenhum selecionado" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+                    </Border>
+                    <Button Style="{StaticResource IconButton}" Click="SelectAll" ToolTip="Selecionar todos (Ctrl+A)" AutomationProperties.Name="Selecionar todos"><TextBlock Style="{StaticResource Icon}" Text="&#xE8B3;" FontSize="14"/></Button>
+                    <Button Style="{StaticResource IconButton}" Click="SelectOnline" ToolTip="Selecionar só os ligados" AutomationProperties.Name="Selecionar só os ligados"><TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="14"/></Button>
+                    <Button Style="{StaticResource IconButton}" Click="ClearSelection" ToolTip="Limpar seleção (Esc)" AutomationProperties.Name="Limpar seleção"><TextBlock Style="{StaticResource Icon}" Text="&#xE894;" FontSize="14"/></Button>
+                </StackPanel>
+                <WrapPanel>
+                    <WrapPanel.Resources>
+                        <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                            <Setter Property="Margin" Value="0,0,6,6"/>
+                            <Setter Property="Padding" Value="10,6"/>
+                        </Style>
+                    </WrapPanel.Resources>
+                    <Button Click="ViewScreen" ToolTip="Ver a tela do computador selecionado (sem mexer)"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7B3;" Margin="0,0,6,0"/><TextBlock Text="Ver tela"/></StackPanel></Button>
+                    <Button Click="ControlScreen" ToolTip="Controlar o computador selecionado (teclado e mouse)"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE962;" Margin="0,0,6,0"/><TextBlock Text="Controlar"/></StackPanel></Button>
+                    <Button Click="LockScreens" ToolTip="Bloquear a tela dos selecionados"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72E;" Margin="0,0,6,0"/><TextBlock Text="Bloquear"/></StackPanel></Button>
+                    <Button Click="UnlockScreens" ToolTip="Desbloquear a tela dos selecionados"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE785;" Margin="0,0,6,0"/><TextBlock Text="Desbloquear"/></StackPanel></Button>
+                    <Rectangle Width="1" Height="24" Fill="{DynamicResource BorderBrush}" Margin="4,0,10,6"/>
+                    <Button Click="SendMessage" Style="{StaticResource PrimaryButton}" Margin="0,0,6,6" Padding="12,6" ToolTip="Mensagem grande na tela dos alunos"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8BD;" Margin="0,0,6,0"/><TextBlock Text="Mensagem"/></StackPanel></Button>
+                    <Button Click="SendFiles" ToolTip="Enviar arquivos ou uma pasta para os alunos"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8B7;" Margin="0,0,6,0"/><TextBlock Text="Enviar arquivos"/></StackPanel></Button>
+                    <Button Click="OpenSite" ToolTip="Abrir um site nos selecionados"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE774;" Margin="0,0,6,0"/><TextBlock Text="Abrir site"/></StackPanel></Button>
+                    <Button Click="RunProgram" ToolTip="Executar um programa nos selecionados"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE768;" Margin="0,0,6,0"/><TextBlock Text="Executar programa"/></StackPanel></Button>
+                    <Rectangle Width="1" Height="24" Fill="{DynamicResource BorderBrush}" Margin="4,0,10,6"/>
+                    <Button Click="PowerOn" ToolTip="Ligar (Wake-on-LAN) os selecionados que estão desligados"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7E8;" Foreground="{DynamicResource Ok}" Margin="0,0,6,0"/><TextBlock Text="Ligar"/></StackPanel></Button>
+                    <Button Click="Reboot" ToolTip="Reiniciar os selecionados"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE777;" Margin="0,0,6,0"/><TextBlock Text="Reiniciar"/></StackPanel></Button>
+                    <Button Click="PowerOff" ToolTip="Desligar os selecionados"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7E8;" Foreground="{DynamicResource Err}" Margin="0,0,6,0"/><TextBlock Text="Desligar"/></StackPanel></Button>
+                    <Button Click="Logoff" ToolTip="Fazer logoff (sair da conta) nos selecionados"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xF3B1;" Margin="0,0,6,0"/><TextBlock Text="Logoff"/></StackPanel></Button>
+                    <Rectangle Width="1" Height="24" Fill="{DynamicResource BorderBrush}" Margin="4,0,10,6"/>
+                    <Button Click="OpenMaster" ToolTip="Abrir o Veyon Master (plano B)"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;" Margin="0,0,6,0"/><TextBlock Text="Veyon Master"/></StackPanel></Button>
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+
         <!-- Legenda: comunicação, integração e modo de envio são estados diferentes -->
         <WrapPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-            <StackPanel Orientation="Horizontal" Margin="0,0,16,4"><Ellipse Width="9" Height="9" Fill="{DynamicResource Ok}" Margin="0,0,6,0"/><TextBlock Style="{StaticResource Caption}" Text="Comunicação recente"/></StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,16,4"><Ellipse Width="9" Height="9" Fill="{DynamicResource Ok}" Margin="0,0,6,0"/><TextBlock Style="{StaticResource Caption}" Text="Ligado (comunicação recente)"/></StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,16,4"><Border Width="14" Height="10" CornerRadius="3" BorderThickness="2" BorderBrush="{DynamicResource Accent}" Margin="0,0,6,0"/><TextBlock Style="{StaticResource Caption}" Text="Selecionado"/></StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,0,16,4"><Ellipse Width="9" Height="9" Fill="{DynamicResource TextMuted}" Margin="0,0,6,0"/><TextBlock Style="{StaticResource Caption}" Text="Sem comunicação recente"/></StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,0,16,4"><TextBlock Style="{StaticResource Icon}" FontSize="11" Text="&#xE73E;" Foreground="{DynamicResource Ok}" Margin="0,0,6,0"/><TextBlock Style="{StaticResource Caption}" Text="Integrado no Veyon"/></StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,0,16,4"><TextBlock Style="{StaticResource Icon}" FontSize="11" Text="&#xE895;" Foreground="{DynamicResource Warn}" Margin="0,0,6,0"/><TextBlock Style="{StaticResource Caption}" Text="Integração pendente"/></StackPanel>

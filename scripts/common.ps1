@@ -53,6 +53,41 @@ function Stop-VsApps([string]$Role) {
         Write-VsLog "Fechando interface $($_.ProcessName) (PID $($_.Id))."
         $_ | Stop-Process -Force
     }
+    if ($Role -eq 'Teacher') {
+        # 2.2.3: o Quick Panel usa a pasta App do professor; precisa sair para os arquivos serem trocados.
+        Get-Process -Name 'VeyonSync.Teacher.Panel' -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-VsLog "Fechando o Quick Panel (PID $($_.Id)). Ele volta no próximo login ou pelo Menu Iniciar."
+            $_ | Stop-Process -Force
+        }
+    }
+}
+
+function Install-VsQuickPanel {
+    # Ícone na bandeja para todos os usuários deste PC. "--startup" faz o painel respeitar a opção
+    # "Iniciar com o Windows" de cada usuário (se ele desligou, o painel abre e sai na hora).
+    $panel = Join-Path $script:VsRoot 'Teacher\App\VeyonSync.Teacher.Panel.exe'
+    if (-not (Test-Path $panel)) { Write-VsLog 'Quick Panel não está neste pacote; nada a registrar.' 'Yellow'; return }
+    New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'VeyonSyncQuickPanel' -Value "`"$panel`" --startup" -PropertyType String -Force | Out-Null
+    $lnk = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Veyon Sync - Painel rápido.lnk'
+    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+    $s.TargetPath = $panel; $s.Arguments = '--show'; $s.WorkingDirectory = Split-Path $panel; $s.Description = 'Veyon Sync - Painel rápido (bandeja)'
+    $icon = Join-Path (Split-Path $panel) 'icon.ico'
+    if (Test-Path $icon) { $s.IconLocation = "$icon,0" } else { $s.IconLocation = "$panel,0" }
+    $s.Save()
+    Write-VsLog "Quick Panel registrado para iniciar com o Windows. Atalho: $lnk"
+
+    # Pasta de módulos (plugins): só administradores gravam; usuários comuns apenas leem.
+    # Assim ninguém sem permissão consegue plantar um programa para o professor abrir.
+    $plugins = Join-Path $script:VsData 'Plugins'
+    New-Item -ItemType Directory -Force -Path $plugins | Out-Null
+    & icacls.exe $plugins /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+}
+
+function Uninstall-VsQuickPanel {
+    Get-Process -Name 'VeyonSync.Teacher.Panel' -ErrorAction SilentlyContinue | Stop-Process -Force
+    Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'VeyonSyncQuickPanel' -ErrorAction SilentlyContinue
+    $lnk = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Veyon Sync - Painel rápido.lnk'
+    if (Test-Path $lnk) { Remove-Item $lnk -Force }
 }
 
 function Copy-VsTree([string]$From, [string]$To, [string[]]$Exclude = @()) {

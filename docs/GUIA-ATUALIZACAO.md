@@ -5,7 +5,27 @@ O Veyon Sync usa o GitHub Releases como canal oficial de atualizações. O THC (
 > [!IMPORTANT]
 > Buscar uma versão nova não instala nada automaticamente. A instalação é iniciada por uma ação do administrador e os pacotes são validados antes de serem aplicados.
 
-## Atualizar o THC pelo GitHub
+## Atualizar o THC com um clique (2.2.4 ou mais novo)
+
+O THC procura versão nova sozinho (2 minutos depois de ligar e a cada 6 horas). Quando encontra:
+
+1. Aparece o aviso **"Veyon Sync X.Y.Z disponível"** na bandeja e a faixa **ATUALIZAR AGORA** no topo do Quick Panel.
+2. Clique no aviso (ou no botão) e responda **Sim** no aviso do Windows.
+3. Pronto: o Veyon Sync baixa do GitHub, confere a assinatura, faz backup, instala e o painel volta sozinho. Se algo falhar, a versão anterior volta automaticamente. O computador não reinicia.
+
+Evite fazer durante uma aula: o serviço fica parado por alguns segundos.
+
+## Publicar uma versão nova (quem mantém o projeto)
+
+Só no PC que tem a chave de publicação (`%USERPROFILE%\.veyonsync-release`; ela é protegida pelo Windows daquele usuário e não pode ser copiada para outro PC).
+
+1. Atualize a versão em `Directory.Build.props` e escreva `docs\MUDANCAS-<versão>.txt`.
+2. Dê dois cliques em **PUBLICAR_UPDATE.bat**. Ele não pergunta nada: testa, compila, assina e abre a pasta `dist\Releases\<versão>\PARA-O-GITHUB`.
+3. Siga o `COMO-PUBLICAR.txt` dessa pasta: nova Release com a tag `v<versão>` e os 4 arquivos arrastados. Não renomeie os `.vsupd`.
+
+A partir daí, cada THC avisa na bandeja e atualiza com um clique.
+
+## Atualizar o THC pelo GitHub (pela interface completa)
 
 1. Abra **Veyon Sync THC - Professor** com uma conta administradora.
 2. Abra **Atualizações**.
@@ -15,7 +35,7 @@ O Veyon Sync usa o GitHub Releases como canal oficial de atualizações. O THC (
 6. Clique em **Baixar e instalar** e confirme.
 7. Aguarde o serviço e a interface reiniciarem. Depois, confira a versão instalada e o resultado.
 
-A busca automática, quando habilitada, apenas consulta e avisa sobre uma versão disponível. A instalação continua manual.
+A busca automática (ligada por padrão a partir da 2.2.4) apenas consulta e avisa sobre uma versão disponível. A instalação continua sendo uma ação sua; desligue a busca em **Atualizações → Configurações** se preferir.
 
 ## Atualizar os alunos pelo THC
 

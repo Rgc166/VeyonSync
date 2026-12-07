@@ -574,4 +574,31 @@ public class CollectRoundTests
         Assert.Equal(CollectStates.Manual, per[id]);
         Assert.False(r.AllAnswered);
     }
+
+    // 2.2.1: distribuições simultâneas não podem disputar o update.lock do aluno.
+    [Fact]
+    public void AddUpdate_RefusesAgentWithInstallInFlight_AllowsAfterFinish()
+    {
+        var db = new Db(NewDb());
+        var id = Guid.NewGuid().ToString();
+        db.Upsert(R(id, 1, ReportReasons.Presence));
+        var u1 = db.AddUpdate("STD", "2.2.1", "a.vsupd", "sha", 1, "{}", "sig", new[] { id });
+        db.UpdateTarget(u1, id, "instalando", "");
+        var ex = Assert.Throws<InvalidOperationException>(() => db.AddUpdate("STD", "2.2.1", "a.vsupd", "sha", 1, "{}", "sig", new[] { id }));
+        Assert.Contains("Aguarde", ex.Message);
+        db.UpdateTarget(u1, id, "concluída", "");
+        Assert.True(db.AddUpdate("STD", "2.2.1", "a.vsupd", "sha", 1, "{}", "sig", new[] { id }) > 0);
+    }
+
+    [Fact]
+    public void IsApplying_TrueOnlyWhileLockIsHeld()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "vs-lock-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var s = UpdateRunner.For("Student") with { DataDir = dir };
+        Assert.False(UpdateRunner.IsApplying(s));
+        using (new FileStream(UpdateRunner.LockFile(s), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            Assert.True(UpdateRunner.IsApplying(s));
+        Assert.False(UpdateRunner.IsApplying(s)); // lock sobrando de queda não bloqueia
+    }
 }

@@ -1,0 +1,91 @@
+VeyonSync 2.2.4 — versão estável (base: 2.2.3-beta.2)
+
+Primeira versão sem sufixo de teste desde a 2.2.2. Reúne tudo da 2.2.3 (credenciamento automático, Quick Panel,
+mapa, energia da sala, mini menu, extensões) e completa o Toolkit.
+
+1. Toolkit (janela nova no Quick Panel)
+   - Abre pelo botão ABRIR TOOLKIT (aba Plugins) ou pelo menu do ícone da bandeja ("Abrir Toolkit").
+     Atalho de linha de comando: VeyonSync.Teacher.Panel.exe --toolkit [categoria].
+   - Oito categorias: Controle do Veyon, Gestão do Windows, Central de Módulos, Automação, Tempo e Aula,
+     Tarefas e Implantação, Relatórios e Diagnóstico. Um módulo com categoria desconhecida vai para "Outros".
+   - Junta num lugar só, sem duplicar nada:
+       · ferramentas oficiais do Veyon encontradas no computador (Master, Configurator);
+       · telas do Veyon Sync THC (abre a interface direto na página: Integração, Credenciamento, Computadores,
+         Histórico, Mapa, Erros, Atualizações) e a Energia da sala do painel;
+       · telas do VeyonSync ToolKit (extensão), abertas direto na página certa com "--page N"
+         (Limpeza, Armazenamento, Reparo, Papéis de parede, Central de Tarefas, Aplicativos, Projetos,
+         Estações, Histórico do ToolKit, Driver Doctor, Rede). Sem a extensão, os cartões aparecem com
+         "Requer a extensão VeyonSync ToolKit" e o botão COMO INSTALAR (abre THC → Atualizações);
+       · módulos (plugins) instalados, na categoria do plugin.json.
+   - Busca em todas as categorias (Ctrl+F), sem diferenciar acento nem maiúsculas.
+   - "+ MINI MENU" cria o botão na aba Início do painel.
+   - Abrir ferramentas funciona com o painel só para leitura. Módulos com "requiresAdmin" confirmam antes.
+
+2. Central de Módulos
+   - Instalar módulo a partir de um .zip (plugin.json na raiz ou dentro de uma pasta única). Antes de copiar:
+     confere caminhos (bloqueia "..", caminho absoluto e arquivos fora da pasta do módulo), tamanho (até 300 MB,
+     5000 arquivos), id, nome, arquivo de entrada, tipo aceito e versão mínima; mostra o resumo e pede confirmação.
+   - Atualizar: o mesmo id substitui a versão instalada; a anterior vai para Plugins\_backup (as 3 mais recentes
+     de cada módulo ficam guardadas). Pacote recusado não mexe no módulo instalado.
+   - Ativar/Desativar (marcador desativado.txt, como antes) e Remover (vai para _backup; dá para recuperar).
+   - Estas ações exigem o painel desbloqueado; ao desbloquear, o Toolkit reabre na mesma categoria.
+   - Mostra o estado da extensão VeyonSync ToolKit. Como o registro em ProgramData\VeyonSync\Extensions só é
+     legível por administradores, o Toolkit também reconhece a extensão pela pasta
+     %ProgramFiles%\VeyonSync ToolKit\app (antes, sem elevação, apareceria como "não instalado").
+
+3. Registro de execuções
+   - Cada abertura pelo Toolkit (aberto, cancelado, falhou) e cada instalação/ativação/remoção de módulo fica em
+     %LocalAppData%\VeyonSync\Toolkit\execucoes.jsonl (por usuário, as 500 mais recentes).
+     A Central de Módulos mostra as últimas oito.
+
+4. Módulos que acompanham o Veyon Sync (src\modulos → Teacher\Modulos no pacote)
+   - Diagnóstico do Veyon (Diagnóstico): serviços do Veyon e do Veyon Sync, portas 11100 e 5443, versões,
+     extensão ToolKit, rede, firewall e espaço em disco. Somente leitura; salva o relatório na Área de Trabalho.
+   - Cronômetro de aula (Tempo e Aula): contagem regressiva grande, atalhos de 5 a 50 min, pausa, ±1 min,
+     tela cheia (F11) e "sempre visível". Não altera nada no computador.
+   - O serviço do THC (SYSTEM) copia os módulos para ProgramData\VeyonSync\Plugins ao iniciar:
+     instala na primeira vez; só substitui por versão MAIS NOVA (mantendo "desativado"); se o professor
+     removeu, não reinstala (lista Plugins\_instalados-pelo-veyonsync.txt). Vale para instalação, ZIP e .vsupd.
+     Pasta criada pelo serviço recebe a mesma permissão do instalador (Usuários só leem).
+
+5. Segurança e dependências
+   - SQLite nativo atualizado: SQLitePCLRaw.bundle_e_sqlite3 2.1.14 (corrige GHSA-2m69-gcr7-jv3q, que afetava
+     até 2.1.11). A compilação não tem mais nenhum aviso.
+   - Plugins.Discover ignora pastas internas (_backup, _tmp-…) e ocultas.
+
+5.1 Atualização com um clique
+   - O serviço do THC procura versão nova no GitHub sozinho: a busca automática agora vem LIGADA (instalações antigas
+     são ligadas uma vez ao atualizar; quem desligar depois continua desligado). Buscar nunca instala nada.
+   - Quando há versão nova: aviso na bandeja (uma vez por versão) e faixa ATUALIZAR AGORA no topo do Quick Panel.
+     Um clique (no aviso ou no botão) + o "Sim" do Windows: baixa, confere assinatura, faz backup e instala.
+     Painel travado reabre desbloqueado já instalando (--update-now); depois da troca dos arquivos o painel volta
+     sozinho (um PowerShell oculto, como usuário comum, espera o serviço voltar).
+   - "Instalar" não exige mais "Buscar" antes: sem busca na última hora, busca na hora.
+   - O pipe de consulta do painel passou a informar só o NÚMERO da versão nova e se há atualização em andamento.
+   - PUBLICAR_UPDATE.bat sem argumentos não pergunta nada: usa a versão do Directory.Build.props, as notas de
+     docs\MUDANCAS-<versão>.txt, assina e abre dist\Releases\<versão>\PARA-O-GITHUB (os 4 arquivos da Release +
+     COMO-PUBLICAR.txt). Com argumentos, o modo antigo continua (inclusive publicar pelo gh).
+     Corrigido: o gerar-zips-update.ps1 passava -Notes para o publish.ps1, que não tinha esse parâmetro.
+   - A assinatura continua obrigatória: só o PC com a chave do publicador gera pacotes aceitos.
+
+6. Atualizar este computador (pasta 04_RELEASES da entrega)
+   - ATUALIZAR-ESTE-PC agora extrai sozinho o ZIP de instalação que está ao lado (conferindo o SHA-256) quando a
+     pasta VeyonSync não existe — era a causa do erro "Pacote incompleto" de 17/11.
+   - Verificação nova: módulos do pacote presentes na pasta de módulos.
+
+7. Testes: ToolkitTests.cs (12 novos; 91 no total; inclui a faixa de atualização e a busca automática padrão)
+   Catálogo e nomes de categoria (inglês/português), conferência do ZIP (zip slip, entrada ausente, dois
+   plugin.json, minVersion, id inválido), instalar/atualizar com backups, pacote recusado não altera o instalado,
+   desativar/remover (nunca fora da pasta de módulos), registro de execuções, entrega dos módulos do pacote
+   (só versão mais nova, respeita desativado e removido), módulos de src\modulos válidos, detecção do ToolKit
+   pela pasta de programas, e o ViewModel do Toolkit (categorias, busca sem acento, Central de Módulos).
+
+Não alterado: protocolo aluno↔professor, credenciamento, certificados, assinatura de pacotes, veyon-cli,
+formato do plugin.json (só campos já existentes) e a extensão VeyonSync ToolKit (continua 0.1.0, separada).
+
+Não testado nesta máquina (precisa de você ou do laboratório):
+   - cliques reais na janela do Toolkit com o painel desbloqueado (instalar/remover pelo UAC);
+   - instalação do pacote 2.2.4 num THC e num STD (o ATUALIZAR-ESTE-PC faz isso neste PC, com backup);
+   - pacotes .vsupd assinados: exigem a chave privada do publicador (PUBLICAR_UPDATE.bat no PC do mantenedor);
+     por isso o fluxo GitHub → aviso → um clique só pode ser testado de ponta a ponta depois da primeira Release
+     assinada lá.

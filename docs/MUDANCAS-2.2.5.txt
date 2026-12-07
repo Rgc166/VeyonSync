@@ -1,0 +1,30 @@
+VeyonSync 2.2.5 — em desenvolvimento (base: 2.2.4)
+Trabalho por partes (branch feature/toolkit-livre-veyon-master). Esta lista cresce a cada parte.
+
+PARTE 1 — ToolKit livre + canal de comandos THC → STD
+
+1. Canal de comandos do professor para os alunos
+   - O STD continua sendo quem abre a conexão (só o THC escuta, porta 5443). Cada aluno deixa uma consulta aberta
+     (/api/agent/poll, até 25 s); o THC responde na hora em que houver comando para aquele computador.
+   - Mesma segurança do relatório: TLS com o certificado conferido + X-Agent-Id + token do credenciamento.
+   - Lista FECHADA de tipos (Shared/AgentCommands.cs): "ping" e "toolkit". Parâmetros até 16 KB, até 500 computadores
+     por envio. Um aluno só atualiza envio que era para ele; quem não buscou em 3 min vira "sem resposta" (e não
+     recebe o comando atrasado depois).
+   - Andamento por computador: aguardando → entregue → executando → concluído/falhou/sem resposta.
+   - Pipe administrativo: agent.send, agent.status, agent.help (usados pelo ToolKit Console).
+   - Fila em memória (Teacher/CommandHub.cs): THC reiniciado = envios em andamento esquecidos, nada fica pela metade.
+
+2. STD (Student/CommandLoop.cs)
+   - Novo laço em segundo plano. "ping" responde nome, usuário e versão. "toolkit" repassa para o serviço do VeyonSync
+     ToolKit do aluno (pipe local, o STD é SYSTEM) e acompanha até o fim (máx. 2 h), mandando o andamento.
+   - Sem ToolKit no aluno: "O VeyonSync ToolKit não está instalado neste computador".
+   - THC antigo (sem o canal): o STD tenta de novo só a cada 10 min.
+
+3. Pedido de ajuda do aluno
+   - O botão "Pedir ajuda" do painel do ToolKit (sem PIN) chega ao professor pelo STD; histórico "Pedido de ajuda"
+     no THC; aviso na bandeja do Quick Panel ("PC07 pediu ajuda") e no topo das Atividades recentes por 30 min.
+   - Um pedido por computador a cada 30 s. O canal de consulta do painel leva só computador e horário (sem usuário).
+
+4. Testes: CommandHubTests.cs (5 novos; 96 no total).
+
+Não alterado: relatório, credenciamento, certificados, atualização, assinatura de pacotes, veyon-cli.

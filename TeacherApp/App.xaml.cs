@@ -18,6 +18,8 @@ public partial class App : Application
         var w = new MainWindow();
         AppIcon.TryApply(w);
         MainWindow = w;
+        var i = Array.IndexOf(e.Args, "--page");
+        if (i >= 0 && i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var page)) w.GoTo(page);
         w.Show();
     }
 }

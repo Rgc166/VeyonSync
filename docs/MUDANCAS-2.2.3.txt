@@ -1,0 +1,85 @@
+VeyonSync 2.2.3 — em desenvolvimento (base: 2.2.2)
+
+ETAPA D — Credenciamento automático (concluída)
+
+1. Código que se renova sozinho
+   - Teacher/Db.cs: StartPairing, StopPairing, Pairing (estado), IssueCodeTx.
+     Credenciamento concluído -> o código usado é apagado e o próximo é gravado NA MESMA transação.
+     Tentativa errada, conflito de posição e conflito de alias não gastam nem trocam o código.
+     Código expirado só é trocado com a sessão aberta (laço de 30 s do serviço e consulta da tela).
+   - O texto do código atual fica em settings protegido por DPAPI (escopo da máquina) para a tela exibir.
+     Na tabela codes continua só o hash, como antes.
+   - Estado aberto/parado persiste em settings (pairing.session). Instalação antiga sem a chave:
+     vale "aberto" se houver código válido (comportamento anterior preservado).
+
+2. Parar / Iniciar
+   - Parar: apaga códigos pendentes, grava sessão "off", /api/pair responde 403 com texto claro.
+     Tokens, certificados, máquinas e histórico não são tocados.
+   - Iniciar: sessão "on", contador da sessão zerado, código novo.
+   - Pipe administrativo: pairing.status, pairing.start, pairing.stop (code.new e code.status mantidos).
+
+3. Alias
+   - PairRequest ganhou Alias (opcional, no fim do record: versões antigas ignoram).
+   - Validação: ^[A-Z0-9][A-Z0-9_-]*$, até 32. Conflito no mesmo laboratório -> 409 sem gastar o código.
+   - Grava no campo existente friendly_override (não cria identificação paralela).
+     Primeiro credenciamento: fica em pending_alias (tabela nova, criada por CREATE IF NOT EXISTS)
+     e é aplicado quando o primeiro relatório cria a linha da máquina.
+
+4. Interface
+   - THC > Credenciamento: luz de estado, visor de 8 dígitos, régua de validade, contador da sessão,
+     botões PARAR CREDENCIAMENTO e INICIAR CREDENCIAMENTO sempre visíveis.
+   - STD > Credenciar: campo Alias (opcional).
+   - Tema: fontes TechFont (Bahnschrift) e MonoFont; estilos Tag, PlateTitle, DigitCell, Plate.
+
+5. Testes (tests/VeyonSync.Tests/PairingSessionTests.cs) — 9 novos, 55 no total
+   Success_RotatesCode_AutomaticallyForNextComputer, FailedAttempts_DoNotRotateCode,
+   Stop_InvalidatesCodes_BlocksPairing_KeepsEnrolled, ExpiredCode_RenewedOnlyWhileSessionOpen,
+   Concurrent_SameCode_OnlyOneSucceeds (12 pedidos simultâneos), Alias_AppliedOnFirstReport_AndConflictRejected,
+   Alias_RePairSameAgent_KeepsOwnAlias, LegacyCode_WithoutSessionKey_StillWorks, PeerConsume_RotatesWhileOpen.
+
+6. Ferramenta de desenvolvimento
+   - tools/UiShot: renderiza telas em PNG com dados de exemplo (sem serviço, sem administrador).
+
+ETAPAS E, F e G — Quick Panel, mapa, ações rápidas e mini menu (concluídas; H parcial)
+
+7. Quick Panel (projeto novo Panel/, executável VeyonSync.Teacher.Panel.exe)
+   - Ícone na bandeja (NotifyIcon) + janela própria sem borda, translúcida, que abre no canto da bandeja
+     conforme a posição da barra de tarefas (Native.Place). Uma instância por sessão (Mutex).
+   - Roda SEM elevação. "Desbloquear" reinicia o próprio painel com UAC (uma vez); "Bloquear" volta.
+   - Seis abas: Início, Credenciamento, Veyon, Plugins, Ações, Configurações.
+   - Publicado na MESMA pasta da interface do THC (Teacher\App): entra sozinho no .vsupd e no rollback.
+     UpdateRunner.KillApp e scripts\common.ps1 (Stop-VsApps) fecham o painel antes de trocar os arquivos.
+   - Instalação: HKLM\...\Run "VeyonSyncQuickPanel" (--startup respeita a opção de cada usuário) e atalho
+     no Menu Iniciar (Install-VsQuickPanel / Uninstall-VsQuickPanel em common.ps1).
+
+8. Pipe de consulta (decisão de arquitetura registrada)
+   - Novo pipe VeyonSync.Teacher.Status.v1, aberto à sessão interativa local, negado pela rede.
+     Único comando: panel.status. NÃO devolve código, token, IP, MAC nem usuário (Shared/Panel.cs: PanelStatus).
+   - O pipe administrativo (VeyonSync.Teacher.v2) não mudou de permissão. Ganhou: panel.status,
+     machine.alias, power.on, power.off.
+   - Ipc.RunServerAsync(..., localUsers: true) é o único ponto que abre a ACL.
+
+9. Energia (Teacher/PanelService.cs)
+   - Ligar: "veyon-cli power on <MAC>" para quem está sem comunicação.
+   - Desligar: "veyon-cli feature start <host> PowerDown" para quem está com comunicação; nunca o próprio THC.
+   - Confirmados na ajuda do veyon-cli 4.11 ("power help on", "feature help start", "feature show").
+   - Resultado por computador devolvido ao painel e resumido no Histórico (tipo "Energia").
+
+10. Alias: Db.SetAlias (valida, recusa conflito no laboratório, registra no Histórico, refaz a fila do Veyon).
+
+11. Mini menu (Quick Launcher): atalhos por perfil (Professor/Técnico/Administrador) em
+    %AppData%\VeyonSync\QuickPanel\prefs.json; nome, categoria, ícone, ordem, remover.
+    Atalhos abrem SEMPRE sem elevação, mesmo com o painel desbloqueado (Native.RunAsUser usa o token do
+    Explorer); "como administrador" só quando o usuário marca, e o Windows pede permissão.
+
+12. Módulos (plugins) — base: Shared/Panel.cs (PluginManifest, Plugins.Discover).
+    Pasta C:\ProgramData\VeyonSync\Plugins (só administradores gravam), um processo por módulo,
+    validação de id/entrada/versão/dependências, marcador desativado.txt. Sem Toolkit completo ainda.
+
+13. THC aceita "--page N" (o painel abre direto na Integração Veyon).
+
+14. Testes: PanelTests.cs (17 novos; 72 no total) — módulos válidos/recusados, dependências, preferências e
+    perfis, arquivo de preferências corrompido, posição por borda da barra de tarefas, etiquetas do mapa, alias.
+
+Não alterado: protocolo de relatório, atualização, assinatura de pacotes, certificados, veyon-cli.
+SQLite (GHSA-2m69-gcr7-jv3q): continua como na 2.2.2.

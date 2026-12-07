@@ -7,6 +7,40 @@
             <TextBlock Style="{StaticResource H1}" Text="Atualizações"/>
             <TextBlock Style="{StaticResource Muted}" Text="O professor baixa do GitHub e distribui aos alunos. Os alunos não acessam o GitHub."/>
         </StackPanel>
+
+        <!-- Extensões: cartão de nova extensão (some quando instalada ou dispensada) -->
+        <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Margin="0,0,12,12" DataContext="{Binding Ext}"
+                BorderBrush="{DynamicResource Accent}" Visibility="{Binding ShowNewCard, Converter={StaticResource Vis}}">
+            <DockPanel>
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE90F;" FontSize="26" Foreground="{DynamicResource Accent}" Margin="0,2,16,0" VerticalAlignment="Top"/>
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Agora não" Command="{Binding DismissCmd}" Margin="8,0,0,0" VerticalAlignment="Top"/>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Tag}" Text="NOVA EXTENSÃO DISPONÍVEL"/>
+                            <TextBlock FontSize="17" FontWeight="SemiBold" Margin="0,2,0,2"><Run Text="Nova extensão disponível: "/><Run Text="{Binding Name, Mode=OneWay}"/></TextBlock>
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock Text="{Binding Description}" Margin="0,0,0,6"/>
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,10">
+                        <Run Text="Versão "/><Run Text="{Binding AvailableVersion, Mode=OneWay}" Foreground="{DynamicResource Text}"/><Run Text=" · "/><Run Text="{Binding SizeText, Mode=OneWay}"/><Run Text=" · instalação somente com a sua autorização"/>
+                    </TextBlock>
+                    <WrapPanel>
+                        <Button Command="{Binding LearnCmd}">
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;" Margin="0,0,8,0"/><TextBlock Text="Conhecer extensão"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource PrimaryButton}" Command="{Binding InstallCmd}">
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Margin="0,0,8,0"/><TextBlock Text="Instalar VeyonSync ToolKit"/></StackPanel>
+                        </Button>
+                    </WrapPanel>
+                    <StackPanel Visibility="{Binding Busy, Converter={StaticResource Vis}}" Margin="0,4,0,0">
+                        <TextBlock Text="{Binding Step}" Margin="0,0,0,4"/>
+                        <ProgressBar Maximum="100" Value="{Binding PercentValue, Mode=OneWay}" IsIndeterminate="{Binding Indeterminate, Mode=OneWay}"/>
+                    </StackPanel>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
         <TabControl>
             <!-- 1. Este professor -->
             <TabItem Header="Este professor">
@@ -147,6 +181,74 @@
                                            Text="Pendente = aguardando o computador se comunicar · Transferindo = pacote enviado · Instalando = pacote conferido no aluno · Confirmada = o aluno reiniciou na nova versão · Falhou = o aluno voltou para a versão anterior."/>
                             </StackPanel>
                         </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- 3. Extensões (independentes do Core) -->
+            <TabItem Header="Extensões">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" DataContext="{Binding Ext}">
+                    <StackPanel>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <Border DockPanel.Dock="Right" CornerRadius="10" Padding="10,3" VerticalAlignment="Top" Background="{Binding StateKind, Converter={StaticResource KindSoft}}">
+                                        <TextBlock Text="{Binding StateText}" FontSize="12.5" Foreground="{Binding StateKind, Converter={StaticResource KindBrush}}"/>
+                                    </Border>
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE90F;" FontSize="24" Foreground="{DynamicResource Accent}" Margin="0,2,14,0" VerticalAlignment="Top"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding Description}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <Border Style="{StaticResource Inset}" Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding InstalledText}" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource Caption}"><Run Text="Disponível: "/><Run Text="{Binding AvailableVersion, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding SizeText, Mode=OneWay}"/></TextBlock>
+                                        <TextBlock Style="{StaticResource Caption}" Text="{Binding SourceText}"/>
+                                    </StackPanel>
+                                </Border>
+                                <WrapPanel>
+                                    <Button Style="{StaticResource PrimaryButton}" Command="{Binding InstallCmd}" Visibility="{Binding IsInstalled, Converter={StaticResource Vis}, ConverterParameter=invert}">
+                                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Margin="0,0,8,0"/><TextBlock Text="{Binding InstallLabel}"/></StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource PrimaryButton}" Command="{Binding InstallCmd}" Visibility="{Binding HasUpdate, Converter={StaticResource Vis}}">
+                                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Margin="0,0,8,0"/><TextBlock Text="{Binding InstallLabel}"/></StackPanel>
+                                    </Button>
+                                    <Button Command="{Binding OpenCmd}" Visibility="{Binding IsInstalled, Converter={StaticResource Vis}}">
+                                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;" Margin="0,0,8,0"/><TextBlock Text="Abrir Console"/></StackPanel>
+                                    </Button>
+                                    <Button Command="{Binding LearnCmd}">
+                                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;" Margin="0,0,8,0"/><TextBlock Text="Conhecer extensão"/></StackPanel>
+                                    </Button>
+                                    <Button Command="{Binding InstallFileCmd}">
+                                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;" Margin="0,0,8,0"/><TextBlock Text="Instalar de arquivo ZIP"/></StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource GhostButton}" Command="{Binding CheckCmd}" Content="Verificar catálogo"/>
+                                    <Button Style="{StaticResource GhostButton}" Command="{Binding RollbackCmd}" Content="Restaurar versão anterior" Visibility="{Binding CanRollback, Converter={StaticResource Vis}}"/>
+                                    <Button Style="{StaticResource DangerButton}" Command="{Binding UninstallCmd}" Content="Desinstalar" Visibility="{Binding IsInstalled, Converter={StaticResource Vis}}"/>
+                                </WrapPanel>
+                                <StackPanel Visibility="{Binding Busy, Converter={StaticResource Vis}}" Margin="0,4,0,8">
+                                    <TextBlock Text="{Binding Step}" Margin="0,0,0,4"/>
+                                    <ProgressBar Maximum="100" Value="{Binding PercentValue, Mode=OneWay}" IsIndeterminate="{Binding Indeterminate, Mode=OneWay}"/>
+                                </StackPanel>
+                                <Border CornerRadius="8" Padding="12,8" Margin="0,4,0,0" Background="{Binding ResultKind, Converter={StaticResource KindSoft}}" Visibility="{Binding ResultText, Converter={StaticResource TextVis}}">
+                                    <DockPanel>
+                                        <TextBlock Style="{StaticResource Icon}" Margin="0,0,10,0" VerticalAlignment="Top" Text="{Binding ResultKind, Converter={StaticResource KindGlyph}}" Foreground="{Binding ResultKind, Converter={StaticResource KindBrush}}"/>
+                                        <TextBox Style="{StaticResource ReadOnlyValue}" Text="{Binding ResultText, Mode=OneWay}"/>
+                                    </DockPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource H2}" Text="Novidades da versão disponível"/>
+                                <TextBlock Text="{Binding ChangelogText}"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,0,12,0" Text="{Binding CatalogText}"/>
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,4,12,0"
+                                   Text="Extensões são independentes: a atualização do VeyonSync Core não altera o ToolKit e a do ToolKit não altera arquivos do Core. O catálogo é o arquivo veyonsync-extensions.json publicado numa Release do repositório configurado em Configurações → Atualizações; nenhuma credencial do GitHub é usada ou distribuída."/>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

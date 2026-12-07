@@ -1,4 +1,4 @@
-using System.Windows.Automation;
+﻿using System.Windows.Automation;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -18,6 +18,11 @@ public partial class MapView : UserControl
     bool editing, dirty, loaded;
     const string DragFormat = "VeyonSync.AgentDrag";
     readonly Dictionary<string, Border> cards = new();
+    // 2.2.6: seleção e resultado da última ação por computador (sobrevivem ao redesenho do mapa)
+    readonly HashSet<string> selected = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (string Glyph, string Brush, string Text)> badges = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, StackPanel> badgeHosts = new(StringComparer.OrdinalIgnoreCase);
+    string? lastClicked;
 
     sealed record DragInfo(string AgentId, int Row, int Slot); // Row = -1: veio da lista de não posicionados
 
@@ -56,18 +61,21 @@ public partial class MapView : UserControl
     void Render()
     {
         cards.Clear();
+        badgeHosts.Clear();
         RowsPanel.Children.Clear();
         var ms = Machines;
         EmptyHint.Visibility = map.Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         for (int r = 0; r < map.Rows.Count; r++) RowsPanel.Children.Add(RowColumn(r, ms));
         RenderUnplaced(ms);
         ApplySearch();
+        selected.RemoveWhere(id => !ms.ContainsKey(id));
+        UpdateSelText();
     }
 
     UIElement RowColumn(int r, Dictionary<string, MachineRow> ms)
     {
         var row = map.Rows[r];
-        var col = new StackPanel { Width = 176, Margin = new Thickness(0, 0, 16, 0) };
+        var col = new StackPanel { Width = 210, Margin = new Thickness(0, 0, 18, 0) };
         if (editing)
         {
             var name = new TextBox { Text = row.Name, ToolTip = "Nome da fileira" };
@@ -87,7 +95,15 @@ public partial class MapView : UserControl
         }
         else
         {
-            col.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(row.Name) ? $"Fileira {r + 1}" : row.Name, Style = (Style)FindResource("H2"), HorizontalAlignment = HorizontalAlignment.Center });
+            var head = new TextBlock { Text = string.IsNullOrWhiteSpace(row.Name) ? $"Fileira {r + 1}" : row.Name, Style = (Style)FindResource("H2"), HorizontalAlignment = HorizontalAlignment.Center, Cursor = Cursors.Hand, ToolTip = "Clique para selecionar a fileira inteira" };
+            int rr = r;
+            head.MouseLeftButtonUp += (_, _) =>
+            {
+                var ids = map.Rows[rr].Slots.Where(x => x != null && ms.ContainsKey(x!)).Select(x => x!).ToList();
+                if (ids.All(selected.Contains)) foreach (var id in ids) selected.Remove(id); else foreach (var id in ids) selected.Add(id);
+                RefreshSelection();
+            };
+            col.Children.Add(head);
         }
         for (int s = 0; s < row.Slots.Count; s++) col.Children.Add(Slot(r, s, row.Slots[s], ms));
         return col;
@@ -113,7 +129,7 @@ public partial class MapView : UserControl
 
     UIElement Slot(int r, int s, string? agentId, Dictionary<string, MachineRow> ms)
     {
-        var holder = new Border { Margin = new Thickness(0, 0, 0, 8), MinHeight = 56, CornerRadius = new CornerRadius(8) };
+        var holder = new Border { Margin = new Thickness(0, 0, 0, 10), MinHeight = 84, CornerRadius = new CornerRadius(10) };
         if (agentId != null && ms.TryGetValue(agentId, out var m))
         {
             holder.Child = Card(m, r, s);
@@ -150,24 +166,39 @@ public partial class MapView : UserControl
 
     Border Card(MachineRow m, int r, int s)
     {
+        bool sel = !editing && selected.Contains(m.AgentId);
         var card = new Border
         {
-            Background = (Brush)FindResource("Surface2"), BorderBrush = (Brush)FindResource("BorderBrush"), BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 8, 10, 8), Cursor = editing ? Cursors.SizeAll : Cursors.Hand,
+            Background = (Brush)FindResource(sel ? "AccentSoft" : "Surface2"), BorderBrush = (Brush)FindResource(sel ? "Accent" : "BorderBrush"),
+            BorderThickness = new Thickness(sel ? 2 : 1), CornerRadius = new CornerRadius(10), Padding = new Thickness(0), Cursor = editing ? Cursors.SizeAll : Cursors.Hand,
             ToolTip = $"{m.WindowsName}\nIP: {m.Ip ?? "—"}\nUsuário: {m.User ?? "sem usuário conectado"}\nComunicação: {m.AgentState}\nIntegração: {m.VeyonState}\nEnvio: {(m.AutoMode ? "automático" : "manual")}",
-            Focusable = true, FocusVisualStyle = (Style)FindResource("FocusRing")
+            Focusable = true, FocusVisualStyle = (Style)FindResource("FocusRing"), RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1),
+            ClipToBounds = false
         };
-        AutomationProperties.SetName(card, $"{m.Position} {m.WindowsName}. {m.AgentState}. {m.VeyonState}." + (m.AutoMode ? "" : " Envio manual."));
+        AutomationProperties.SetName(card, $"{m.Position} {m.WindowsName}. {m.AgentState}. {m.VeyonState}." + (sel ? " Selecionado." : "") + (m.AutoMode ? "" : " Envio manual."));
+        var outer = new DockPanel();
+        // Faixa de estado à esquerda: verde = ligado, cinza = sem comunicação.
+        var strip = new Border { Width = 5, CornerRadius = new CornerRadius(9, 0, 0, 9), Background = (Brush)FindResource(m.Recent ? "Ok" : "TextMuted"), Opacity = m.Recent ? 1 : 0.5 };
+        DockPanel.SetDock(strip, Dock.Left);
+        outer.Children.Add(strip);
+
+        var inner = new StackPanel { Margin = new Thickness(10, 9, 10, 9) };
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        // Monitor + nome
-        var mon = new TextBlock { Text = "\uE7F4", Style = (Style)FindResource("Icon"), FontSize = 15, Foreground = (Brush)FindResource("TextMuted"), Margin = new Thickness(0, 0, 8, 0) };
+        var mon = new Grid { Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        mon.Children.Add(new TextBlock { Text = "\uE7F4", Style = (Style)FindResource("Icon"), FontSize = 26, Foreground = (Brush)FindResource(m.Recent ? (sel ? "Accent" : "Text") : "TextMuted") });
+        if (sel)
+            mon.Children.Add(new Border
+            {
+                Width = 15, Height = 15, CornerRadius = new CornerRadius(8), Background = (Brush)FindResource("Accent"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -4, -2),
+                Child = new TextBlock { Text = "\uE73E", Style = (Style)FindResource("Icon"), FontSize = 9, Foreground = (Brush)FindResource("Bg"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+            });
         grid.Children.Add(mon);
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(m.Position) ? m.DisplayName : m.Position, FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis });
+        text.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(m.Position) ? m.DisplayName : m.Position, FontSize = 17, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis });
         text.Children.Add(new TextBlock { Text = m.WindowsName, Foreground = (Brush)FindResource("TextMuted"), FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap });
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
@@ -191,7 +222,22 @@ public partial class MapView : UserControl
             });
         Grid.SetColumn(flags, 2);
         grid.Children.Add(flags);
-        card.Child = grid;
+        inner.Children.Add(grid);
+
+        // Usuário conectado
+        inner.Children.Add(new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(m.User) ? (m.Recent ? "Ninguém conectado" : "Desligado ou sem rede") : "\uE77B  " + m.User,
+            FontSize = 12, Foreground = (Brush)FindResource("TextMuted"), Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        // Resultado da última ação (mensagem lida, arquivo recebido, bloqueado...)
+        var badge = new StackPanel();
+        badgeHosts[m.AgentId] = badge;
+        FillBadge(m.AgentId);
+        inner.Children.Add(badge);
+
+        outer.Children.Add(inner);
+        card.Child = outer;
         cards[m.AgentId] = card;
 
         if (editing)
@@ -204,10 +250,29 @@ public partial class MapView : UserControl
         }
         else
         {
-            card.MouseLeftButtonUp += (_, _) => OpenMachine(m);
-            card.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) OpenMachine(m); };
-            card.MouseEnter += (_, _) => card.BorderBrush = (Brush)FindResource("Accent");
-            card.MouseLeave += (_, _) => ApplySearch();
+            card.MouseLeftButtonDown += (_, e) =>
+            {
+                e.Handled = true;
+                card.Focus();
+                if (e.ClickCount >= 2) { selected.Clear(); selected.Add(m.AgentId); RefreshSelection(); RemoteAccess(m, control: false); return; }
+                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && lastClicked != null) SelectRange(lastClicked, m.AgentId);
+                else if (!selected.Remove(m.AgentId)) selected.Add(m.AgentId);
+                lastClicked = m.AgentId;
+                RefreshSelection();
+            };
+            card.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Space) { if (!selected.Remove(m.AgentId)) selected.Add(m.AgentId); RefreshSelection(); e.Handled = true; }
+                else if (e.Key == Key.Enter) { RemoteAccess(m, control: false); e.Handled = true; }
+            };
+            card.MouseEnter += (_, _) => { Hover(card, true); if (!selected.Contains(m.AgentId)) card.BorderBrush = (Brush)FindResource("Accent"); };
+            card.MouseLeave += (_, _) => { Hover(card, false); ApplySearch(); };
+            card.ContextMenuOpening += (_, _) =>
+            {
+                // Botão direito num computador fora da seleção: age só nele.
+                if (!selected.Contains(m.AgentId)) { selected.Clear(); selected.Add(m.AgentId); RefreshSelection(); }
+            };
+            card.ContextMenu = BuildMenu(m);
         }
         return card;
     }
@@ -302,6 +367,7 @@ public partial class MapView : UserControl
         if (on) EditMode.IsChecked = true; else ViewMode.IsChecked = true;
         switching = false;
         EditBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        ActionBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         UnplacedPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         Render();
     }
@@ -309,7 +375,7 @@ public partial class MapView : UserControl
     // ------------------------------------------------------------ zoom
     void SetZoom(double z)
     {
-        z = Math.Clamp(Math.Round(z, 2), 0.5, 1.6);
+        z = Math.Clamp(Math.Round(z, 2), 0.5, 2.0);
         Zoom.ScaleX = Zoom.ScaleY = z;
         ZoomText.Text = $"{z * 100:0}%";
     }
@@ -406,8 +472,9 @@ public partial class MapView : UserControl
         {
             var hit = q.Length > 0 && ms.TryGetValue(id, out var m)
                       && new[] { m.Position, m.DisplayName, m.WindowsName, m.Ip, m.User }.Any(f => f != null && f.Contains(q, StringComparison.OrdinalIgnoreCase));
-            card.BorderBrush = (Brush)FindResource(hit ? "Accent" : "BorderBrush");
-            card.BorderThickness = new Thickness(hit ? 2 : 1);
+            var sel = selected.Contains(id);
+            card.BorderBrush = (Brush)FindResource(hit || sel ? "Accent" : "BorderBrush");
+            card.BorderThickness = new Thickness(hit || sel ? 2 : 1);
             if (hit && first == null) first = card;
         }
         first?.BringIntoView();

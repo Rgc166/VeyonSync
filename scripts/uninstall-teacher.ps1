@@ -4,6 +4,7 @@ param([switch]$RemoveData)
 $log = Start-VsLog 'desinstalar-professor'
 Assert-VsAdmin
 Stop-VsApps 'Teacher'
+Uninstall-VsQuickPanel
 $n = 'VeyonSyncTeacher'
 if (Get-Service $n -ErrorAction SilentlyContinue) { Stop-VsService $n; & sc.exe delete $n | Out-Null }
 Remove-Item (Join-Path $script:VsRoot 'Teacher') -Recurse -Force -ErrorAction SilentlyContinue

@@ -2,7 +2,7 @@
 # Instala ou atualiza o Veyon Sync STD — Aluno. Preserva identidade, configuração, pareamento e pendências.
 param(
     [string]$LinkFile = '',
-    [ValidateSet('ask', 'yes', 'no')][string]$DesktopShortcut = 'ask',
+    [ValidateSet('ask', 'yes', 'no')][string]$DesktopShortcut = 'no',
     [switch]$NoOpenApp,
     [switch]$Update,
     # Parâmetros da Etapa 1 (ainda aceitos): instalação sem arquivo de ligação.
@@ -28,7 +28,8 @@ try {
     if (-not $LinkFile -and -not $TeacherHost -and -not $Update) {
         $links = @(Get-ChildItem -Path (Join-Path $root 'Ligacoes') -Filter '*.vsync' -ErrorAction SilentlyContinue)
         if ($links.Count -eq 1) {
-            if (Read-VsYesNo "Usar o arquivo de ligação $($links[0].Name)?" $true) { $LinkFile = $links[0].FullName }
+            $LinkFile = $links[0].FullName
+            Write-VsLog "Usando automaticamente o arquivo de ligação $($links[0].Name)." 'Green'
         } elseif ($links.Count -gt 1) {
             Write-Host 'Arquivos de ligação disponíveis:'
             for ($i = 0; $i -lt $links.Count; $i++) { Write-Host "  [$($i + 1)] $($links[$i].Name)" }

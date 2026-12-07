@@ -1,0 +1,12 @@
+{
+  "id": "cronometro-aula",
+  "name": "Cronômetro de aula",
+  "version": "1.0.0",
+  "description": "Contagem regressiva grande para projetar na sala: atalhos de 5 a 50 minutos, pausa, tela cheia (F11) e aviso no fim.",
+  "category": "Time Center",
+  "entry": "cronometro.ps1",
+  "args": "",
+  "requiresAdmin": false,
+  "minVersion": "2.2.4",
+  "requires": []
+}

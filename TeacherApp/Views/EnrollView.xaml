@@ -67,40 +67,120 @@
                 </Border>
 
                 <!-- 2. Código temporário -->
-                <Border Grid.Column="1" Style="{StaticResource Card}">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <Border Width="36" Height="36" CornerRadius="9" Background="{DynamicResource PrimarySoft}" Margin="0,0,12,0">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8D7;" HorizontalAlignment="Center" Foreground="{DynamicResource Accent}"/>
-                            </Border>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Style="{StaticResource H3}" Text="2. Código temporário de credenciamento"/>
-                                <TextBlock Style="{StaticResource Caption}" Text="Autoriza um computador por vez."/>
-                            </StackPanel>
-                        </StackPanel>
-                        <Border Style="{StaticResource Inset}" Padding="16,10" Margin="0,0,0,10">
-                            <Grid>
-                                <TextBlock Text="Nenhum código ativo" Foreground="{DynamicResource TextMuted}" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,12"
-                                           Visibility="{Binding HasCode, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
-                                <DockPanel Visibility="{Binding HasCode, Converter={StaticResource Vis}}">
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Command="{Binding CopyCodeCmd}" ToolTip="Copiar código" AutomationProperties.Name="Copiar código" VerticalAlignment="Center">
-                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;" FontSize="16"/>
+                <!-- 2.2.3: o código se renova sozinho depois de cada credenciamento concluído. -->
+                <Border Grid.Column="1" x:Name="CodePlate">
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource Plate}">
+                            <Setter Property="BorderBrush" Value="{DynamicResource Ok}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding PairingActive}" Value="False">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource Disabled}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <DockPanel LastChildFill="True">
+                        <!-- Controles inferiores: sempre os dois à vista, um habilitado de cada vez. -->
+                        <Grid DockPanel.Dock="Bottom" Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Style="{StaticResource DangerButton}" Command="{Binding StopPairingCmd}" Margin="0" MinHeight="44"
+                                    AutomationProperties.Name="Parar credenciamento">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE71A;" FontSize="13" Margin="0,0,8,0"/>
+                                    <TextBlock FontFamily="{StaticResource TechFont}" FontSize="15" Text="PARAR CREDENCIAMENTO"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Grid.Column="2" Style="{StaticResource PrimaryButton}" Command="{Binding StartPairingCmd}" Margin="0" MinHeight="44"
+                                    AutomationProperties.Name="Iniciar credenciamento">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE768;" FontSize="13" Margin="0,0,8,0"/>
+                                    <TextBlock FontFamily="{StaticResource TechFont}" FontSize="15" Text="INICIAR CREDENCIAMENTO"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <StackPanel>
+                            <!-- Cabeçalho: luz de estado + etiqueta -->
+                            <DockPanel Margin="0,0,0,4">
+                                <Ellipse Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,9,0">
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse">
+                                            <Setter Property="Fill" Value="{DynamicResource Ok}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding PairingActive}" Value="False">
+                                                    <Setter Property="Fill" Value="{DynamicResource Disabled}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
+                                <TextBlock DockPanel.Dock="Right" Style="{StaticResource Tag}" VerticalAlignment="Center" Text="2 · CÓDIGO DO ALUNO"/>
+                                <TextBlock Style="{StaticResource PlateTitle}" Text="{Binding PairingStateText}"/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Caption}" Margin="19,0,0,14" Text="{Binding PairingHint}"/>
+
+                            <!-- Visor: oito dígitos em dois grupos -->
+                            <Grid Visibility="{Binding PairingActive, Converter={StaticResource Vis}}">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" AutomationProperties.Name="{Binding CodeDisplay}">
+                                    <ItemsControl ItemsSource="{Binding CodeA}" Focusable="False">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource DigitCell}">
+                                                    <TextBlock Text="{Binding}" FontFamily="{StaticResource MonoFont}" FontSize="34" FontWeight="SemiBold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Text}"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Rectangle Width="10" Height="2" Fill="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="4,0,9,0"/>
+                                    <ItemsControl ItemsSource="{Binding CodeB}" Focusable="False">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource DigitCell}">
+                                                    <TextBlock Text="{Binding}" FontFamily="{StaticResource MonoFont}" FontSize="34" FontWeight="SemiBold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Text}"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button Style="{StaticResource IconButton}" Command="{Binding CopyCodeCmd}" ToolTip="Copiar código" AutomationProperties.Name="Copiar código" VerticalAlignment="Center" Margin="6,0,0,0">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;" FontSize="15"/>
                                     </Button>
-                                    <TextBox Style="{StaticResource ReadOnlyValue}" FontSize="40" FontFamily="Consolas" FontWeight="SemiBold" HorizontalAlignment="Center" TextWrapping="NoWrap"
-                                             Text="{Binding CodeDisplay, Mode=OneWay}" AutomationProperties.Name="Código de credenciamento"/>
-                                </DockPanel>
+                                </StackPanel>
                             </Grid>
-                        </Border>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12" Visibility="{Binding HasCode, Converter={StaticResource Vis}}">
-                            <TextBlock Style="{StaticResource Icon}" Text="&#xE916;" FontSize="13" Foreground="{DynamicResource TextMuted}" Margin="0,0,8,0"/>
-                            <TextBlock Text="{Binding CodeInfo}"/>
+                            <!-- Parado: o visor fica apagado, não some (a tela não pula). -->
+                            <Border Height="58" CornerRadius="3" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,2"
+                                    Visibility="{Binding PairingPaused, Converter={StaticResource Vis}}">
+                                <TextBlock Style="{StaticResource Tag}" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" Text="SEM CÓDIGO  ·  CLIQUE EM INICIAR"/>
+                            </Border>
+
+                            <!-- Régua de validade + contagem da sessão -->
+                            <ProgressBar Height="3" Margin="0,12,0,6" Minimum="0" Maximum="100" Value="{Binding CodeLeftPct, Mode=OneWay}"
+                                         Visibility="{Binding PairingActive, Converter={StaticResource Vis}}"/>
+                            <DockPanel Visibility="{Binding PairingActive, Converter={StaticResource Vis}}">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Command="{Binding NewCodeCmd}" Margin="0" Padding="8,2" MinHeight="24"
+                                        ToolTip="Invalida o código atual e mostra outro">
+                                    <TextBlock Style="{StaticResource Tag}" Foreground="{DynamicResource Accent}" Text="TROCAR AGORA"/>
+                                </Button>
+                                <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Text="{Binding CodeInfo}"/>
+                            </DockPanel>
+
+                            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,14,0,0" Padding="0,10,0,0">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Caption}" Text="{Binding PairingLast}"/>
+                                    <TextBlock Style="{StaticResource Caption}" Foreground="{DynamicResource Text}" Text="{Binding PairingCountText}"/>
+                                </DockPanel>
+                            </Border>
+                            <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0"
+                                       Text="Cada código serve para um computador só. Código errado não gera outro; depois de 5 erros em 1 minuto o computador espera. O mesmo código também autoriza outro professor (Integração → Outros laboratórios)."/>
                         </StackPanel>
-                        <Button Style="{StaticResource PrimaryButton}" Command="{Binding NewCodeCmd}" HorizontalAlignment="Left">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8D7;" Margin="0,0,8,0"/><TextBlock Text="Gerar código"/></StackPanel>
-                        </Button>
-                        <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0"
-                                   Text="Uso único, válido por 15 minutos, com limite de tentativas. Gerar outro invalida o anterior. O mesmo tipo de código autoriza outro professor a pedir integrações em lote (Integração → Outros laboratórios)."/>
-                    </StackPanel>
+                    </DockPanel>
                 </Border>
             </Grid>
         </StackPanel>

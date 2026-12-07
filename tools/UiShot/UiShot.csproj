@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Ferramenta de desenvolvimento: renderiza telas WPF em PNG com dados de exemplo, sem serviço e sem administrador.
+       Não entra no pacote de instalação nem na solução principal. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>VeyonSync.UiShot</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Shared/Shared.csproj" />
+    <ProjectReference Include="../../Desktop/Desktop.csproj" />
+    <ProjectReference Include="../../TeacherApp/TeacherApp.csproj" />
+    <ProjectReference Include="../../StudentApp/StudentApp.csproj" />
+    <ProjectReference Include="../../Panel/Panel.csproj" />
+  </ItemGroup>
+</Project>

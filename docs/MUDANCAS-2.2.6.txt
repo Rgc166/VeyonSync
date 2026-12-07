@@ -1,0 +1,60 @@
+VeyonSync 2.2.6 (base: 2.2.5)
+Branch feature/toolkit-livre-veyon-master. Partes 3 a 6. A Parte 2 (limpezas) ficou de fora: o laboratório usa o Arruma PC.
+
+PARTE 3 — Veyon Master dentro do THC (tela Mapa da sala)
+  - Selecione computadores no mapa (clique, Shift+clique, clique no nome da fileira, Ctrl+A, "só os ligados") e use a
+    barra de ações ou o botão direito:
+      Ver tela · Controlar · Bloquear / Desbloquear tela · Bloquear / liberar teclado e mouse · Mensagem ·
+      Enviar arquivos · Abrir site · Executar programa · Ligar · Reiniciar · Desligar · Logoff · Veyon Master
+  - Duplo clique no computador abre a tela dele (Ver tela).
+  - Funções do Veyon pelo veyon-cli (sintaxe oficial: feature start|stop HOST FUNÇÃO). O Veyon Master não precisa ficar
+    aberto; o botão "Veyon Master" continua como plano B.
+  - Cada computador mostra o resultado no próprio cartão (ex.: "Tela bloqueada", "Ignorado: sem comunicação").
+  - Reiniciar, Desligar e Logoff pedem confirmação. Computadores sem comunicação são ignorados e aparecem no relatório.
+  - Novo comando no pipe administrativo: veyon.action.
+
+PARTE 4 — Mensagem grande no aluno
+  - Janela grande no centro da tela do aluno, sempre por cima, com fundo escurecido, fonte grande, nome do professor,
+    laboratório e horário. O aluno fecha clicando em "Entendi" (Alt+F4 não descarta).
+  - Opção "Exigir confirmação de leitura": o botão só libera depois de 3 segundos.
+  - Modelos prontos ("Salvem o projeto agora", "Faltam 5 minutos"...).
+  - No mapa: Aguardando → Entregue → Na tela do aluno → ✓ Lida às HH:mm.
+  - Várias mensagens seguidas entram em fila (uma janela por vez).
+  - Quem não recebeu (STD antigo ou sem resposta): o THC oferece enviar pela mensagem simples do Veyon.
+
+PARTE 5 — Envio de arquivos confiável
+  - Antes: o envio usava a transferência do Veyon, que vai junto com a conexão de tela (lento com arquivos grandes e
+    sem retomada quando a rede oscila).
+  - Agora o aluno BAIXA do THC pela porta 5443 (a mesma do relatório, com o certificado conferido):
+      em partes, retomando de onde parou (Range), até 6 novas tentativas, conferência SHA-256 no final,
+      arquivo ".part" oculto até terminar, no máximo 6 computadores baixando ao mesmo tempo.
+  - Pasta: vira .zip e é extraída sozinha no aluno. Opção (ligada) de deixar de fora o que Unity/Android Studio recriam
+    (Library, Temp, Logs, obj, build, .gradle, .vs, .idea).
+  - Destino: Área de Trabalho do aluno \ Arquivos do Professor (nome repetido vira "nome (2)").
+    Sem ninguém conectado: Área de Trabalho Pública.
+  - Confere espaço livre antes de começar.
+  - Aviso no canto da tela do aluno: "Chegou um arquivo do professor" com [Abrir] e [Abrir pasta].
+  - No mapa: porcentagem e velocidade por computador → ✓ Recebido / ✓ Recebido e aberto.
+  - Novo comando no pipe administrativo: files.send. Novo endereço: GET /api/agent/file/{id}.
+
+PARTE 6 — Mapa maior e animado
+  - Cartões maiores (faixa de cor ligado/desligado, monitor grande, usuário conectado, selo da última ação).
+  - Zoom de 50% a 200%.
+  - Animações: cartão cresce ao passar o mouse, marca de seleção "pula", selos aparecem suavemente.
+    Respeitam a opção de animações do aplicativo.
+  - Esc limpa a seleção.
+
+NOVO PROGRAMA NO ALUNO
+  - Student\App\VeyonSync.Student.Notify.exe: janelas para o aluno (mensagem e aviso de arquivo).
+    O serviço do STD (SYSTEM) abre esse programa DENTRO da sessão do aluno, como o próprio aluno e sem elevação.
+
+INSTALADOR DO ALUNO (mais fácil para o técnico)
+  - Se a pasta Ligacoes tiver um único .vsync, ele é usado automaticamente (sem pergunta).
+  - O STD não pergunta mais sobre atalho na Área de Trabalho e não cria atalho (o THC continua igual).
+
+COMPATIBILIDADE
+  - THC 2.2.6 com STD 2.2.5: as funções do Veyon funcionam; mensagem grande e envio de arquivos precisam do STD 2.2.6
+    (o STD antigo responde "Comando desconhecido" e o THC oferece a mensagem do Veyon).
+  - Atualize os dois (professor e alunos) pelo INICIAR.bat → [3] Aplicar atualização, ou pela tela Atualizações.
+
+Não alterado: relatório, credenciamento, certificados, atualização, assinatura de pacotes, banco de dados.

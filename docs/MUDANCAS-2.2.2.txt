@@ -1,0 +1,20 @@
+VeyonSync 2.2.2 — Etapa A (estabilização)
+
+1. Distribuição THC -> STD: o update.lock não falha mais por envio duplo.
+   - THC recusa nova distribuição para um PC com instalação em andamento (< 15 min)
+     e mostra "Aguarde terminar a instalação em andamento em: PCxx".
+   - STD: se uma instalação anterior ainda está rodando, não marca falha;
+     tenta de novo na próxima comunicação.
+   - Testes: AddUpdate_RefusesAgentWithInstallInFlight_AllowsAfterFinish,
+     IsApplying_TrueOnlyWhileLockIsHeld.
+
+2. SQLite (alerta GHSA-2m69-gcr7-jv3q / CVE-2025-6965): NÃO alterado nesta versão.
+   Microsoft.Data.Sqlite 10.0.0 traz SQLitePCLRaw.lib.e_sqlite3 2.1.11 (SQLite < 3.50.2).
+   O pacote nativo novo usa outra numeração (3.50.3+). Trocar exige teste em branch
+   separada pela CI (regra: não atualizar dependências sem teste). Risco real é baixo:
+   o banco é local e só o serviço do professor o acessa.
+
+3. Toolkit / segundo repositório: em desenvolvimento (sem botões na interface).
+
+NADA disto foi compilado nem testado no ambiente do Claude (sem .NET SDK).
+A CI do GitHub (ci.yml) compila e roda os testes.

@@ -14,5 +14,6 @@
   <ItemGroup>
     <ProjectReference Include="../../Shared/Shared.csproj" />
     <ProjectReference Include="../../Teacher/Teacher.csproj" />
+    <ProjectReference Include="../../Panel/Panel.csproj" />
   </ItemGroup>
 </Project>

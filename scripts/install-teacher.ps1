@@ -106,6 +106,7 @@ try {
     Remove-VsLegacyLayout 'Teacher'
     Remove-VsShortcuts 'VeyonSync Teacher'
     New-VsShortcuts 'Teacher' 'Veyon Sync THC - Professor' $create
+    Install-VsQuickPanel
     Write-VsLog ''
     Write-VsLog '================================================' 'Green'
     Write-VsLog " Veyon Sync THC instalado. Laboratório $Lab, porta $Port." 'Green'
