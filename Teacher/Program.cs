@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Net;
 using System.Text.RegularExpressions;
 using VeyonSync.Shared;
@@ -26,6 +26,9 @@ b.Services.AddSingleton<TeacherContext>();
 b.Services.AddSingleton<VeyonEngine>();
 b.Services.AddSingleton<Peers>();
 b.Services.AddSingleton<Updates>();
+b.Services.AddSingleton<PanelService>();
+b.Services.AddSingleton<CommandHub>(); // 2.2.5: comandos THC → STD
+b.Services.AddSingleton<FileOffers>(); // 2.2.6: envio de arquivos (o aluno baixa do THC)
 b.Services.AddSingleton<AdminHandler>();
 b.Services.AddSingleton(sp => new ReleaseService("Teacher", m => sp.GetRequiredService<ILogger<ReleaseService>>().LogInformation("{M}", m)));
 b.Services.AddHostedService<TeacherBackground>();
@@ -65,7 +68,7 @@ app.MapPost("/api/pair", (HttpContext h, PairRequest r) =>
         return Err(403, "O arquivo de ligação usado pertence a outra instalação de professor. Gere um novo arquivo neste THC.");
     if (!Guid.TryParse(r.AgentId, out _)) return Err(400, "Identificador do agente inválido.");
     if (string.IsNullOrWhiteSpace(r.Code) || r.Code.Length > 16) return Err(401, "Código inválido.");
-    var res = db.Pair(r.Code.Trim(), r.AgentId, lab, r.Position, r.MachineName.Length > 63 ? r.MachineName[..63] : r.MachineName);
+    var res = db.Pair(r.Code.Trim(), r.AgentId, lab, r.Position, r.MachineName.Length > 63 ? r.MachineName[..63] : r.MachineName, r.Alias);
     if (res.Token == null)
     {
         if (res.Status == 401) limiter.Fail("pair:" + Ip(h));
@@ -83,6 +86,47 @@ app.MapPost("/api/report", (HttpRequest req, ReportDto d) =>
     if (d.Ip != null && !IPAddress.TryParse(d.Ip, out _)) return Err(400, "IP inválido.");
     if (d.Mac != null && !macRx.IsMatch(d.Mac)) return Err(400, "MAC inválido.");
     return Results.Ok(db.Upsert(d));
+});
+
+// ------------- 2.2.5: comandos do professor para o aluno (o aluno busca; mesma credencial do relatório) -------------
+var hub = app.Services.GetRequiredService<CommandHub>();
+string MachineOf(string agentId)
+{
+    try { var s = ctx.Settings(); return db.Machines(s.NameTemplate, s.RecentSeconds).FirstOrDefault(m => m.AgentId == agentId)?.DisplayName ?? agentId[..Math.Min(8, agentId.Length)]; }
+    catch (Exception) { return agentId; }
+}
+hub.HelpReceived += h => { try { db.Hist(h.AgentId, lab, h.Machine, "Pedido de ajuda", string.IsNullOrWhiteSpace(h.User) ? "O aluno pediu ajuda pelo painel." : $"{h.User} pediu ajuda pelo painel.", "warn"); } catch (Exception) { } };
+
+app.MapPost("/api/agent/poll", async (HttpRequest req, AgentPollRequest p, CancellationToken ct) =>
+{
+    if (!AgentAuth(req, p.AgentId)) return Err(401, "Credencial do agente inválida: pareie novamente.");
+    if (p.Events is { Count: > 0 }) hub.Events(p.AgentId, MachineOf(p.AgentId), p.Events);
+    // Espera até 25 s por comandos: o aluno recebe na hora em que o professor envia.
+    return Results.Ok(await hub.PollAsync(p.AgentId, TimeSpan.FromSeconds(25), ct));
+});
+
+app.MapPost("/api/agent/update", (HttpRequest req, AgentCommandUpdate u) =>
+{
+    if (!AgentAuth(req, u.AgentId)) return Err(401, "Credencial do agente inválida: pareie novamente.");
+    return hub.Update(u.AgentId, u) ? Results.Ok() : Err(404, "Comando desconhecido ou já encerrado.");
+});
+
+// 2.2.6: download de arquivo oferecido pelo professor. Aceita Range (o aluno retoma de onde parou).
+app.MapGet("/api/agent/file/{id}", (HttpRequest req, string id) =>
+{
+    var agent = req.Headers["X-Agent-Id"].ToString();
+    if (!AgentAuth(req, agent)) return Err(401, "Credencial inválida.");
+    var offers = app.Services.GetRequiredService<FileOffers>();
+    var f = offers.Resolve(id, agent);
+    if (f == null) return Err(404, "Arquivo indisponível (o envio expirou ou não era para este computador).");
+    if (!offers.TryEnter())
+    {
+        req.HttpContext.Response.Headers.RetryAfter = "5";
+        return Err(503, "Muitos computadores baixando agora. Tentando de novo em instantes.");
+    }
+    req.HttpContext.Response.OnCompleted(() => { offers.Leave(); return Task.CompletedTask; });
+    var stream = new FileStream(f.Value.path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 20, FileOptions.Asynchronous | FileOptions.SequentialScan);
+    return Results.File(stream, "application/octet-stream", enableRangeProcessing: true);
 });
 
 app.MapGet("/api/update/manifest", (HttpRequest req) =>
@@ -183,13 +227,19 @@ sealed class AttemptLimiter(int max, TimeSpan window)
 }
 
 /// <summary>Pipe administrativo, detecção de perda de comunicação e retenção.</summary>
-sealed class TeacherBackground(TeacherContext ctx, AdminHandler admin, ReleaseService release, ILogger<TeacherBackground> log) : BackgroundService
+sealed class TeacherBackground(TeacherContext ctx, AdminHandler admin, PanelService panel, ReleaseService release, CommandHub hub, FileOffers files, ILogger<TeacherBackground> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         ServiceMarker.Write(AppInfo.TeacherData);
         _ = Task.Run(() => Ipc.RunServerAsync(AppInfo.TeacherPipe, admin.HandleAsync, m => log.LogWarning("{M}", m), ct), ct);
+        // 2.2.3: pipe de consulta do Quick Panel (somente leitura, usuário local, sem dados sensíveis).
+        _ = Task.Run(() => Ipc.RunServerAsync(AppInfo.TeacherStatusPipe, panel.HandleStatusAsync, m => log.LogWarning("{M}", m), ct, localUsers: true), ct);
         _ = Task.Run(() => release.AutoCheckLoopAsync(ct), ct);
+        // 2.2.4: módulos que acompanham esta versão (Teacher\Modulos) → pasta de módulos do Toolkit.
+        // Feito aqui (SYSTEM) para valer em qualquer caminho de atualização; nunca impede o serviço de subir.
+        try { ModuleManager.SeedBundled(Path.Combine(AppContext.BaseDirectory, "Modulos"), AppInfo.PluginsRoot, m => log.LogInformation("Toolkit: {M}", m)); }
+        catch (Exception e) { log.LogWarning(e, "Toolkit: módulos do pacote não instalados"); }
         var lastPrune = DateTime.MinValue;
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
         do
@@ -198,6 +248,9 @@ sealed class TeacherBackground(TeacherContext ctx, AdminHandler admin, ReleaseSe
             {
                 var s = ctx.Settings();
                 ctx.Db.MarkLost(s.RecentSeconds);
+                ctx.Db.Pairing(); // 2.2.3: renova o código expirado quando a sessão de credenciamento está aberta
+                hub.Sweep();      // 2.2.5: "sem resposta" para quem não buscou o comando no prazo
+                files.Sweep();    // 2.2.6: ofertas de arquivo com mais de 3 dias
                 if (DateTime.UtcNow - lastPrune > TimeSpan.FromHours(24)) { ctx.Db.Prune(s.RetentionDays); lastPrune = DateTime.UtcNow; }
             }
             catch (Exception e) { log.LogError(e, "Manutenção periódica falhou"); }

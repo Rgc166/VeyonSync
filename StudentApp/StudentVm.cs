@@ -70,6 +70,9 @@ public sealed class StudentVm : ObservableObject
     public string LinkUrl { get => linkUrl; set => Set(ref linkUrl, value); }
     public string Position { get => position; set => Set(ref position, value); }
     public string Code { get => code; set => Set(ref code, value); }
+    string alias = "";
+    /// <summary>2.2.3: nome de etiqueta opcional (LAB-01). Vai para o professor junto com o código.</summary>
+    public string Alias { get => alias; set => Set(ref alias, (value ?? "").ToUpperInvariant()); }
     public string PairMessage { get => pairMessage; set => Set(ref pairMessage, value); }
     public string PairKind { get => pairKind; set => Set(ref pairKind, value); }
     public bool PairOk { get => pairOk; set => Set(ref pairOk, value); }
@@ -288,7 +291,7 @@ public sealed class StudentVm : ObservableObject
         PairKind = "info";
         try
         {
-            var r = await ipc.CallAsync<PairOutcome>("pair", new { position = Position, code = Code }, TimeSpan.FromSeconds(60));
+            var r = await ipc.CallAsync<PairOutcome>("pair", new { position = Position, code = Code, alias = Alias }, TimeSpan.FromSeconds(60));
             PairOk = r?.Ok == true;
             PairMessage = r?.Message ?? "";
             PairKind = PairOk ? "ok" : "err";

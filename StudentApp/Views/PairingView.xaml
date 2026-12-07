@@ -46,9 +46,14 @@
                             <TextBlock Style="{StaticResource Label}" Text="Número deste PC (ex.: 3 ou PC03)"/>
                             <TextBox Width="180" Text="{Binding Position, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Número deste PC"/>
                         </StackPanel>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource Label}" Text="Alias — opcional (ex.: LAB-03)"/>
+                            <TextBox Width="180" MaxLength="32" CharacterCasing="Upper" FontFamily="{StaticResource MonoFont}" Text="{Binding Alias, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Alias deste computador" ToolTip="Nome de etiqueta que aparece no professor. Letras, números e hífen."/>
+                        </StackPanel>
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Label}" Text="Código de credenciamento (8 dígitos)"/>
-                            <TextBox Width="180" MaxLength="9" FontFamily="Consolas" FontSize="16" Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Código de credenciamento"/>
+                            <TextBlock Style="{StaticResource Label}" Text="Código mostrado no professor (8 dígitos)"/>
+                            <TextBox Width="180" MaxLength="9" FontFamily="{StaticResource MonoFont}" FontSize="16" Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Código de credenciamento"/>
                         </StackPanel>
                     </WrapPanel>
                     <Button Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding PairCmd}" Padding="18,10">
@@ -69,7 +74,7 @@
                 </StackPanel>
             </Border>
             <TextBlock Style="{StaticResource Caption}"
-                       Text="Se aparecer erro de certificado ou de laboratório, confira se o arquivo é do laboratório certo e gere um código novo no THC. Trocar de professor exige confirmação do administrador; a identidade e os dados deste PC são preservados."/>
+                       Text="Se aparecer erro de certificado ou de laboratório, confira se o arquivo é do laboratório certo e use o código que está na tela do professor agora (ele muda a cada computador credenciado). Trocar de professor exige confirmação do administrador; a identidade e os dados deste PC são preservados."/>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

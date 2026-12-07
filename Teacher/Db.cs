@@ -76,7 +76,10 @@ public sealed class Db
         ("collect_rounds", new[] { "id", "ts", "total" },
             "CREATE TABLE IF NOT EXISTS collect_rounds(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, total INTEGER)"),
         ("collect_targets", new[] { "round_id", "agent_id", "status", "signaled", "answered" },
-            "CREATE TABLE IF NOT EXISTS collect_targets(round_id INTEGER, agent_id TEXT, status TEXT, signaled TEXT, answered TEXT, PRIMARY KEY(round_id, agent_id))")
+            "CREATE TABLE IF NOT EXISTS collect_targets(round_id INTEGER, agent_id TEXT, status TEXT, signaled TEXT, answered TEXT, PRIMARY KEY(round_id, agent_id))"),
+        // 2.2.3: alias informado no credenciamento, aplicado ao nome amigável quando o primeiro relatório chega.
+        ("pending_alias", new[] { "agent_id", "alias", "created" },
+            "CREATE TABLE IF NOT EXISTS pending_alias(agent_id TEXT PRIMARY KEY, alias TEXT, created TEXT)")
     };
 
     /// <summary>
@@ -340,18 +343,130 @@ public sealed class Db
     }
 
     // ---------------- pareamento ----------------
-    /// <summary>Gera um código novo de uso único e invalida os anteriores.</summary>
+    // 2.2.3 — credenciamento automático:
+    //  * "Iniciar" abre uma sessão: sempre existe UM código válido (uso único, expira em CodeMinutes).
+    //  * Credenciamento concluído (commit) → o código usado some e outro é gerado NA MESMA transação.
+    //  * Tentativa errada não gera código novo. Código expirado só é renovado com a sessão aberta.
+    //  * "Parar" fecha a sessão, apaga os códigos pendentes e recusa /api/pair. Tokens, certificados e histórico ficam.
+    // O texto do código atual fica protegido por DPAPI (máquina) nas settings, para a interface poder exibi-lo.
+    public const int CodeMinutes = 15;
+    const string SessionKey = "pairing.session", CodeKey = "pairing.code", CountKey = "pairing.count", LastKey = "pairing.last";
+
+    public sealed record PairingStatus(bool Active, string? Code, DateTimeOffset? Expires, int EnrolledInSession, string? LastMachine, DateTimeOffset? LastAt);
+
+    static string NewCodeText() => RandomNumberGenerator.GetInt32(0, 100000000).ToString("D8");
+
+    static string Protect(string s) => Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect(
+        Encoding.UTF8.GetBytes(s), null, System.Security.Cryptography.DataProtectionScope.LocalMachine));
+
+    static string? Unprotect(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return null;
+        try { return Encoding.UTF8.GetString(System.Security.Cryptography.ProtectedData.Unprotect(Convert.FromBase64String(s), null, System.Security.Cryptography.DataProtectionScope.LocalMachine)); }
+        catch (Exception) { return null; }
+    }
+
+    static void SetTx(SqliteConnection c, SqliteTransaction? tx, string key, string? value) =>
+        ExecTx(c, tx, "INSERT OR REPLACE INTO settings(key,value) VALUES(@k,@v)", ("@k", key), ("@v", value));
+
+    /// <summary>Apaga os códigos, grava um novo e devolve o texto. Deve rodar dentro de lock(L).</summary>
+    static string IssueCodeTx(SqliteConnection c, SqliteTransaction? tx)
+    {
+        var code = NewCodeText();
+        ExecTx(c, tx, "DELETE FROM codes");
+        ExecTx(c, tx, "INSERT INTO codes VALUES(@h,@e)", ("@h", H(code)), ("@e", DateTimeOffset.UtcNow.AddMinutes(CodeMinutes).ToString("o")));
+        SetTx(c, tx, CodeKey, Protect(code));
+        return code;
+    }
+
+    /// <summary>Sessão aberta? Instalações anteriores à 2.2.3 não têm a chave: vale aberta se houver código válido.</summary>
+    static bool SessionOpen(SqliteConnection c)
+    {
+        var v = Scalar<string>(c, "SELECT value FROM settings WHERE key=@k", ("@k", SessionKey));
+        if (v != null) return v == "on";
+        return Scalar<long>(c, "SELECT COUNT(*) FROM codes WHERE expires > @n", ("@n", Now())) > 0;
+    }
+
+    /// <summary>Gera um código novo de uso único, invalida os anteriores e abre (ou mantém) a sessão de credenciamento.</summary>
     public string NewPairingCode()
     {
-        var code = RandomNumberGenerator.GetInt32(0, 100000000).ToString("D8");
         lock (L)
         {
             using var c = Open();
-            Exec(c, "DELETE FROM codes");
-            Exec(c, "INSERT INTO codes VALUES(@h,@e)", ("@h", H(code)), ("@e", DateTimeOffset.UtcNow.AddMinutes(15).ToString("o")));
-            HistTx(c, null, "", "", "", "Ação administrativa", "Novo código de credenciamento gerado (válido por 15 min)");
+            using var tx = c.BeginTransaction();
+            var code = IssueCodeTx(c, tx);
+            SetTx(c, tx, SessionKey, "on");
+            HistTx(c, tx, "", "", "", "Ação administrativa", $"Novo código de credenciamento gerado (válido por {CodeMinutes} min)");
+            tx.Commit();
+            return code;
         }
-        return code;
+    }
+
+    /// <summary>INICIAR CREDENCIAMENTO: abre a sessão, zera o contador e emite um código novo.</summary>
+    public PairingStatus StartPairing()
+    {
+        lock (L)
+        {
+            using var c = Open();
+            using var tx = c.BeginTransaction();
+            IssueCodeTx(c, tx);
+            SetTx(c, tx, SessionKey, "on");
+            SetTx(c, tx, CountKey, "0");
+            HistTx(c, tx, "", "", "", "Credenciamento", "Credenciamento INICIADO: código renovado automaticamente a cada computador", "ok");
+            tx.Commit();
+        }
+        return Pairing();
+    }
+
+    /// <summary>PARAR CREDENCIAMENTO: invalida códigos pendentes e recusa novos pareamentos. Nada mais é apagado.</summary>
+    public PairingStatus StopPairing()
+    {
+        lock (L)
+        {
+            using var c = Open();
+            using var tx = c.BeginTransaction();
+            var n = ExecTx(c, tx, "DELETE FROM codes");
+            SetTx(c, tx, SessionKey, "off");
+            SetTx(c, tx, CodeKey, null);
+            HistTx(c, tx, "", "", "", "Credenciamento", $"Credenciamento PARADO ({n} código(s) pendente(s) invalidado(s)). Computadores credenciados preservados.", "ok");
+            tx.Commit();
+        }
+        return Pairing();
+    }
+
+    /// <summary>
+    /// Estado atual. Com a sessão aberta e o código expirado (ou ausente), emite outro — expiração é a única
+    /// renovação sem sucesso de credenciamento; tentativas erradas nunca renovam.
+    /// </summary>
+    public PairingStatus Pairing()
+    {
+        lock (L)
+        {
+            using var c = Open();
+            var open = SessionOpen(c);
+            string? code = null; DateTimeOffset? exp = null;
+            if (open)
+            {
+                var e = Scalar<string>(c, "SELECT MAX(expires) FROM codes WHERE expires > @n", ("@n", Now()));
+                code = Unprotect(Scalar<string>(c, "SELECT value FROM settings WHERE key=@k", ("@k", CodeKey)));
+                // Código expirado, ou gerado por outro processo sem texto legível (ex.: --new-code antigo): renova.
+                if (e == null || code == null || Scalar<long>(c, "SELECT COUNT(*) FROM codes WHERE hash=@h AND expires > @n", ("@h", H(code)), ("@n", Now())) == 0)
+                {
+                    using var tx = c.BeginTransaction();
+                    code = IssueCodeTx(c, tx);
+                    SetTx(c, tx, SessionKey, "on");
+                    HistTx(c, tx, "", "", "", "Credenciamento", "Código expirado substituído automaticamente (sessão aberta)");
+                    tx.Commit();
+                    e = Scalar<string>(c, "SELECT MAX(expires) FROM codes WHERE expires > @n", ("@n", Now()));
+                }
+                exp = e != null && DateTimeOffset.TryParse(e, out var d) ? d : null;
+            }
+            var count = int.TryParse(Scalar<string>(c, "SELECT value FROM settings WHERE key=@k", ("@k", CountKey)), out var k) ? k : 0;
+            var last = Scalar<string>(c, "SELECT value FROM settings WHERE key=@k", ("@k", LastKey));
+            string? lastMachine = null; DateTimeOffset? lastAt = null;
+            if (last != null && last.IndexOf('|') is var i and > 0 && DateTimeOffset.TryParse(last[..i], out var la)) { lastAt = la; lastMachine = last[(i + 1)..]; }
+            return new PairingStatus(open, code, exp, count, lastMachine, lastAt);
+        }
     }
 
     public DateTimeOffset? CodeExpires()
@@ -366,14 +481,57 @@ public sealed class Db
 
     public sealed record PairResult(string? Token, int Status, string? Error);
 
-    public PairResult Pair(string code, string agentId, string lab, string? position, string machineName)
+    /// <summary>Alias aceito: letras, números, hífen e sublinhado (ex.: LAB-01, PROFESSOR-01), até 32 caracteres.</summary>
+    public static string? NormalizeAlias(string? alias)
+    {
+        if (string.IsNullOrWhiteSpace(alias)) return null;
+        var a = alias.Trim().ToUpperInvariant();
+        if (a.Length > 32 || !System.Text.RegularExpressions.Regex.IsMatch(a, "^[A-Z0-9][A-Z0-9_-]*$")) return "";
+        return a;
+    }
+
+    /// <summary>Outro computador do laboratório já usa este alias (nome amigável ou alias pendente)?</summary>
+    static string? AliasOwner(SqliteConnection c, string lab, string agentId, string alias) =>
+        Query(c, "SELECT name, friendly_override FROM machines WHERE lab=@l AND agent_id<>@a", r => (S(r, 0) ?? "", S(r, 1)), ("@l", lab), ("@a", agentId))
+            .Where(m => string.Equals(m.Item2, alias, StringComparison.OrdinalIgnoreCase)).Select(m => m.Item1).FirstOrDefault()
+        ?? Query(c, "SELECT agent_id FROM pending_alias WHERE agent_id<>@a AND alias=@x", r => S(r, 0) ?? "", ("@a", agentId), ("@x", alias))
+            .Select(_ => "(credenciamento em andamento)").FirstOrDefault();
+
+    /// <summary>Define (ou limpa, com alias vazio) o alias de um computador já cadastrado. Devolve o erro ou null.</summary>
+    public string? SetAlias(string agentId, string? alias)
+    {
+        var al = NormalizeAlias(alias);
+        if (al == "") return "Alias inválido. Use letras, números e hífen (ex.: LAB-01), até 32 caracteres.";
+        lock (L)
+        {
+            using var c = Open();
+            var m = Query(c, "SELECT lab,name,friendly_override FROM machines WHERE agent_id=@a", r => (S(r, 0) ?? "", S(r, 1) ?? "", S(r, 2)), ("@a", agentId)).FirstOrDefault();
+            if (m.Item2 == null) return "Computador não encontrado.";
+            if (al != null && AliasOwner(c, m.Item1, agentId, al) is { } owner) return $"O alias {al} já pertence a '{owner}' neste laboratório.";
+            using var tx = c.BeginTransaction();
+            ExecTx(c, tx, "UPDATE machines SET friendly_override=@f WHERE agent_id=@a", ("@f", al), ("@a", agentId));
+            ExecTx(c, tx, "INSERT OR REPLACE INTO veyon_queue(agent_id,status,created,updated) VALUES(@a,'pendente',@t,@t)", ("@a", agentId), ("@t", Now()));
+            HistTx(c, tx, agentId, m.Item1, m.Item2, "Alias", al == null ? $"Alias removido (era {m.Item3 ?? "nenhum"})" : $"Alias {m.Item3 ?? "(nenhum)"} → {al}", "ok");
+            tx.Commit();
+            return null;
+        }
+    }
+
+    public PairResult Pair(string code, string agentId, string lab, string? position, string machineName, string? alias = null)
     {
         lock (L)
         {
             using var c = Open();
+            if (!SessionOpen(c))
+                return new PairResult(null, 403, "O credenciamento está PARADO no THC. Peça ao professor para clicar em \"Iniciar credenciamento\".");
             Exec(c, "DELETE FROM codes WHERE expires < @n", ("@n", Now()));
             var exists = Scalar<long>(c, "SELECT COUNT(*) FROM codes WHERE hash=@h", ("@h", H(code))) > 0;
-            if (!exists) return new PairResult(null, 401, "Código inválido, expirado ou já usado. Gere um novo código no THC.");
+            if (!exists) return new PairResult(null, 401, "Código inválido, expirado ou já usado. Confira o código exibido agora no THC.");
+
+            var al = NormalizeAlias(alias);
+            if (al == "") return new PairResult(null, 400, "Alias inválido. Use letras, números e hífen (ex.: LAB-01), até 32 caracteres.");
+            if (al != null && AliasOwner(c, lab, agentId, al) is { } owner)
+                return new PairResult(null, 409, $"O alias {al} já pertence a '{owner}' neste laboratório. Escolha outro.");
 
             string? normalized = null;
             if (!string.IsNullOrWhiteSpace(position))
@@ -394,8 +552,19 @@ public sealed class Db
             var hasMachine = Scalar<long>(c, "SELECT COUNT(*) FROM machines WHERE agent_id=@a", ("@a", agentId)) > 0;
             if (hasMachine && normalized != null)
                 ExecTx(c, tx, "UPDATE machines SET position=@p WHERE agent_id=@a", ("@p", normalized), ("@a", agentId));
+            if (al != null)
+            {
+                if (hasMachine) ExecTx(c, tx, "UPDATE machines SET friendly_override=@f WHERE agent_id=@a", ("@f", al), ("@a", agentId));
+                else ExecTx(c, tx, "INSERT OR REPLACE INTO pending_alias VALUES(@a,@x,@t)", ("@a", agentId), ("@x", al), ("@t", Now()));
+            }
             HistTx(c, tx, agentId, lab, machineName, repair ? "Novo credenciamento" : "Primeiro credenciamento",
-                $"{machineName}{(normalized != null ? " na posição " + normalized : "")}", "ok");
+                $"{machineName}{(normalized != null ? " na posição " + normalized : "")}{(al != null ? " alias " + al : "")}", "ok");
+            // Sucesso confirmado nesta transação: o código usado já foi apagado; emite o próximo.
+            IssueCodeTx(c, tx);
+            var count = int.TryParse(Scalar<string>(c, "SELECT value FROM settings WHERE key=@k", ("@k", CountKey)), out var k) ? k : 0;
+            SetTx(c, tx, CountKey, (count + 1).ToString());
+            SetTx(c, tx, LastKey, DateTimeOffset.UtcNow.ToString("o") + "|" + (al ?? machineName));
+            HistTx(c, tx, "", lab, "", "Credenciamento", "Código renovado automaticamente após credenciamento concluído");
             tx.Commit();
             return new PairResult(token, 200, null);
         }
@@ -502,6 +671,13 @@ public sealed class Db
             {
                 ExecTx(c, tx, "INSERT INTO machines(agent_id,lab,name,position,user,ip,mac,last_seen,last_seq,version,auto_mode,session_note,mgh,first_seen,comm_state) VALUES(@a,@l,@n,@p,@u,@i,@m,@t,@s,@v,@am,@sn,@g,@t,'ok')", p);
                 Log("Primeiro cadastro", $"{d.MachineName} posição={pos} ip={d.Ip} mac={d.Mac}", "ok");
+                var pend = Query(c, "SELECT alias FROM pending_alias WHERE agent_id=@a", r => S(r, 0), ("@a", d.AgentId)).FirstOrDefault();
+                if (pend != null)
+                {
+                    ExecTx(c, tx, "UPDATE machines SET friendly_override=@f WHERE agent_id=@a", ("@f", pend), ("@a", d.AgentId));
+                    ExecTx(c, tx, "DELETE FROM pending_alias WHERE agent_id=@a", ("@a", d.AgentId));
+                    Log("Alias", $"Alias {pend} aplicado", "ok");
+                }
                 Queue();
             }
             else if (d.Seq <= oSeq)
@@ -650,7 +826,7 @@ public sealed class Db
             using var c = Open();
             var info = Query(c, "SELECT lab,name FROM machines WHERE agent_id=@a", r => (S(r, 0) ?? "", S(r, 1) ?? ""), ("@a", agentId)).FirstOrDefault();
             using var tx = c.BeginTransaction();
-            foreach (var t in new[] { "machines", "tokens", "veyon_queue", "collect_requests" })
+            foreach (var t in new[] { "machines", "tokens", "veyon_queue", "collect_requests", "pending_alias" })
                 ExecTx(c, tx, $"DELETE FROM {t} WHERE agent_id=@a", ("@a", agentId));
             ExecTx(c, tx, "UPDATE errors SET resolved=1 WHERE agent_id=@a", ("@a", agentId));
             HistTx(c, tx, agentId, info.Item1 ?? "", info.Item2 ?? "", "Ação administrativa", "Registro e credencial removidos pelo administrador (histórico preservado; registro no Veyon não foi apagado)");
@@ -842,28 +1018,55 @@ public sealed class Db
         {
             using var c = Open();
             Exec(c, "DELETE FROM codes WHERE expires < @n", ("@n", Now()));
-            return Exec(c, "DELETE FROM codes WHERE hash=@h", ("@h", H(code))) > 0;
+            if (Exec(c, "DELETE FROM codes WHERE hash=@h", ("@h", H(code))) == 0) return false;
+            // 2.2.3: com a sessão aberta, o próximo computador/professor já encontra um código novo.
+            if (Scalar<string>(c, "SELECT value FROM settings WHERE key=@k", ("@k", SessionKey)) == "on")
+            {
+                using var tx = c.BeginTransaction();
+                IssueCodeTx(c, tx);
+                HistTx(c, tx, "", "", "", "Credenciamento", "Código renovado após credenciamento de professor parceiro");
+                tx.Commit();
+            }
+            return true;
         }
     }
 
     // ---------------- atualizações ----------------
+    /// <summary>Uma transferência/instalação mais antiga que isso é considerada abandonada e pode ser substituída.</summary>
+    public const int InFlightMinutes = 15;
+
     public long AddUpdate(string product, string version, string file, string sha, long size, string manifestJson, string signature, IEnumerable<string> agentIds)
     {
         lock (L)
         {
             using var c = Open();
+            // 2.2.1: um computador que está baixando/instalando não recebe outra distribuição por cima
+            // (duas instalações seguidas disputavam o update.lock e a segunda falhava).
+            var ids = agentIds.ToList();
+            var since = DateTimeOffset.UtcNow.AddMinutes(-InFlightMinutes).ToString("o");
+            var busyAgents = new List<string>();
+            foreach (var a in ids)
+                if (Query(c, "SELECT 1 FROM update_targets WHERE agent_id=@a AND status IN ('baixando','instalando','aplicando') AND updated >= @t LIMIT 1",
+                        r => 1, ("@a", a), ("@t", since)).Count > 0)
+                    busyAgents.Add(a);
+            if (busyAgents.Count > 0)
+            {
+                var names = Query(c, $"SELECT agent_id, COALESCE(NULLIF(position,''), name, agent_id) FROM machines WHERE agent_id IN ({string.Join(",", busyAgents.Select((_, i) => "@b" + i))})",
+                    r => S(r, 1) ?? "", busyAgents.Select((x, i) => ("@b" + i, (object?)x)).ToArray());
+                throw new InvalidOperationException($"Aguarde terminar a instalação em andamento em: {string.Join(", ", names.DefaultIfEmpty(busyAgents.Count + " computador(es)"))}. Depois distribua de novo (ou use Repetir apenas falhas).");
+            }
             using var tx = c.BeginTransaction();
             ExecTx(c, tx, "INSERT INTO updates(product,version,file,sha256,size,manifest,signature,created) VALUES(@p,@v,@f,@s,@z,@m,@g,@t)",
                 ("@p", product), ("@v", version), ("@f", file), ("@s", sha), ("@z", size), ("@m", manifestJson), ("@g", signature), ("@t", Now()));
             long id;
             using (var m = c.CreateCommand()) { m.Transaction = tx; m.CommandText = "SELECT last_insert_rowid()"; id = (long)m.ExecuteScalar()!; }
             // Uma distribuição nova substitui pendências antigas do mesmo agente.
-            foreach (var a in agentIds)
+            foreach (var a in ids)
             {
                 ExecTx(c, tx, "UPDATE update_targets SET status='substituída' WHERE agent_id=@a AND status IN ('pendente','falhou-repetir','baixando')", ("@a", a));
                 ExecTx(c, tx, "INSERT OR REPLACE INTO update_targets VALUES(@u,@a,'pendente','Aguardando o agente se comunicar',@t)", ("@u", id), ("@a", a), ("@t", Now()));
             }
-            HistTx(c, tx, "", "", "", "Ação administrativa", $"Atualização {product} {version} distribuída para {agentIds.Count()} computador(es)");
+            HistTx(c, tx, "", "", "", "Ação administrativa", $"Atualização {product} {version} distribuída para {ids.Count} computador(es)");
             tx.Commit();
             return id;
         }

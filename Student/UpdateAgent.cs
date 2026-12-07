@@ -20,6 +20,8 @@ public sealed class UpdateAgent(Agent agent, ILogger<UpdateAgent> log)
     public async Task HandleAsync(SignedManifest sm, CancellationToken ct)
     {
         if (!await busy.WaitAsync(0, ct)) return;
+        // 2.2.1: se uma instalação anterior ainda está rodando, não falha: tenta de novo na próxima comunicação.
+        if (UpdateRunner.IsApplying(UpdateRunner.For("Student"))) { busy.Release(); return; }
         var cfg = AgentConfig.Load();
         try
         {

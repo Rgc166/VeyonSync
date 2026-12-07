@@ -6,7 +6,8 @@ public sealed class ReleaseSettings
 {
     public string Repo { get; set; } = "";
     public bool IncludePrerelease { get; set; }
-    public bool AutoCheck { get; set; }
+    /// <summary>2.2.4: ligada por padrão (o painel avisa e atualiza com um clique; nunca instala sozinho).</summary>
+    public bool AutoCheck { get; set; } = true;
 }
 
 /// <summary>Estado mostrado na tela Atualizações (THC e STD).</summary>
@@ -74,6 +75,8 @@ public sealed class ReleaseService
         public DateTimeOffset? LastCheck { get; set; }
         public string? LastCheckMessage { get; set; }
         public UpdateRunResult? LastResult { get; set; }
+        /// <summary>0 = gravado antes da 2.2.4.</summary>
+        public int Schema { get; set; }
     }
 
     public ReleaseService(string role, Action<string> log)
@@ -83,6 +86,14 @@ public sealed class ReleaseService
         this.log = log;
         p = Load();
         if (string.IsNullOrWhiteSpace(p.Settings.Repo) && PublisherKey.DefaultRepo != null) p.Settings.Repo = PublisherKey.DefaultRepo;
+        // 2.2.4: liga a busca automática uma vez nas instalações antigas (antes ficava desligada por padrão).
+        // Só BUSCA e avisa; instalar continua sendo um clique do professor. Quem desligar depois, fica desligado.
+        if (p.Schema < 2)
+        {
+            if (product == "THC" && !p.Settings.AutoCheck) { p.Settings.AutoCheck = true; log("Atualização: busca automática ligada (padrão da 2.2.4)."); }
+            p.Schema = 2;
+            try { Save(); } catch (Exception) { }
+        }
         if (p.AvailableAssetUrl != null) availableAsset = new GitHubAsset(p.AvailableAssetName ?? "", p.AvailableAssetUrl, p.AvailableAssetSize);
         // Resultado gravado pelo atualizador auxiliar na última atualização.
         var rf = UpdateRunner.ResultFile(spec);
@@ -208,6 +219,12 @@ public sealed class ReleaseService
     public async Task<ReleaseStatus> InstallFromGitHubAsync(CancellationToken ct)
     {
         RequireGitHub();
+        // 2.2.4 (um clique): sem busca recente, busca agora em vez de pedir "Buscar atualização" antes.
+        if (availableAsset == null || p.AvailableVersion == null || p.LastCheck == null || DateTimeOffset.Now - p.LastCheck > TimeSpan.FromHours(1))
+        {
+            await CheckAsync(ct);
+            if (availableAsset == null || p.AvailableVersion == null) throw new InvalidOperationException(p.LastCheckMessage ?? "Nenhuma versão nova publicada.");
+        }
         if (!await gate.WaitAsync(0, ct)) throw new InvalidOperationException("Já existe uma atualização em andamento.");
         try
         {

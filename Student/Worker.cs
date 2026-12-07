@@ -41,7 +41,7 @@ public class AgentWorker(Agent agent, UpdateAgent updater, ReleaseService releas
                 var l = LinkFile.Parse(a.Str("content"));
                 return new { lab = l.LabId, labName = l.LabName, teacher = l.TeacherName, url = l.Url, sha = l.CertificateSha256 };
             case "link.import": return agent.ImportLink(a.Str("content"), a.Bool("confirmChange"));
-            case "pair": return await agent.PairAsync(a.Str("position"), a.Str("code"), ct);
+            case "pair": return await agent.PairAsync(a.Str("position"), a.Str("code"), ct, a.Str("alias"));
             case "errors.clear": ErrorLog.ResolveAll(); return true;
             case "release.status": return release.Status();
             case "release.settings": return release.SaveSettings(IpcJson.From<ReleaseSettings>(a) ?? new ReleaseSettings());

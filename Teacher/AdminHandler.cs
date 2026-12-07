@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json.Nodes;
 using VeyonSync.Shared;
 using VeyonSync.Teacher.Veyon;
@@ -6,13 +6,50 @@ using VeyonSync.Teacher.Veyon;
 namespace VeyonSync.Teacher;
 
 /// <summary>Comandos administrativos recebidos pelo pipe local (somente administradores elevados e SYSTEM).</summary>
-public sealed class AdminHandler(TeacherContext ctx, VeyonEngine engine, Peers peers, Updates updates, ReleaseService release)
+public sealed class AdminHandler(TeacherContext ctx, VeyonEngine engine, Peers peers, Updates updates, ReleaseService release, PanelService panel, CommandHub? hub = null, FileOffers? files = null)
 {
     public async Task<object?> HandleAsync(IpcRequest req, CancellationToken ct)
     {
         var a = req.Args;
         switch (req.Cmd)
         {
+            // 2.2.5: comandos para os alunos (o ToolKit Console usa estes três)
+            case "agent.send":
+            {
+                var h = hub ?? throw new IpcException("Canal de comandos indisponível.");
+                var targetIds = IpcJson.From<List<string>>(a?["agentIds"]) ?? new List<string>();
+                var st = ctx.Settings();
+                var names = ctx.Db.Machines(st.NameTemplate, st.RecentSeconds).ToDictionary(m => m.AgentId, m => m.DisplayName, StringComparer.OrdinalIgnoreCase);
+                var unknown = targetIds.Where(i => !names.ContainsKey(i)).ToList();
+                if (unknown.Count > 0) throw new IpcException($"{unknown.Count} computador(es) não estão credenciados neste THC.");
+                return h.Send(a.Str("kind"), a.Str("title"), a?["args"] as JsonObject, targetIds.Select(i => (i, names[i])));
+            }
+            // 2.2.6: funções do Veyon pelo THC e envio de arquivos
+            case "veyon.action": return await panel.ActionAsync(a.Str("action"), IpcJson.From<List<string>>(a?["agentIds"]), a.Str("text"), ct);
+            case "files.send":
+            {
+                var h = hub ?? throw new IpcException("Canal de comandos indisponível.");
+                var f = files ?? throw new IpcException("Envio de arquivos indisponível.");
+                var targetIds = IpcJson.From<List<string>>(a?["agentIds"]) ?? new List<string>();
+                var paths = IpcJson.From<List<string>>(a?["paths"]) ?? new List<string>();
+                if (paths.Count == 0) throw new IpcException("Nenhum arquivo escolhido.");
+                if (paths.Count > 50) throw new IpcException("No máximo 50 itens por envio (ou envie a pasta inteira).");
+                var st = ctx.Settings();
+                var names = ctx.Db.Machines(st.NameTemplate, st.RecentSeconds).ToDictionary(m => m.AgentId, m => m.DisplayName, StringComparer.OrdinalIgnoreCase);
+                if (targetIds.Count == 0) throw new IpcException("Escolha pelo menos um computador.");
+                if (targetIds.Any(i => !names.ContainsKey(i))) throw new IpcException("Há computadores que não estão credenciados neste THC.");
+                var items = new List<FileOfferItem>();
+                foreach (var p in paths) items.Add(await Task.Run(() => f.Prepare(p, a.Bool("skipRebuildable", true), ct), ct));
+                foreach (var it in items) f.Allow(it.OfferId, targetIds);
+                var total = items.Sum(i => i.Size);
+                var title = items.Count == 1 ? items[0].Name : $"{items.Count} arquivos";
+                var args = new JsonObject { ["files"] = IpcJson.ToNode(items), ["from"] = ctx.TeacherName };
+                var batch = h.Send(AgentCommandKinds.File, title, args, targetIds.Select(i => (i, names[i])));
+                ctx.Db.Hist("", ctx.Lab, ctx.TeacherName, "Envio de arquivos", $"{title} ({total / 1048576.0:0.#} MB) para {targetIds.Count} computador(es)", "ok");
+                return batch;
+            }
+            case "agent.status": return (hub ?? throw new IpcException("Canal de comandos indisponível.")).Status(a.Str("id")) ?? throw new IpcException("Envio não encontrado (o THC pode ter reiniciado).");
+            case "agent.help": return hub?.RecentHelp() ?? new List<HelpRequest>();
             case "overview": return Overview();
             case "settings.get": return ctx.Settings();
             case "settings.save":
@@ -22,6 +59,17 @@ public sealed class AdminHandler(TeacherContext ctx, VeyonEngine engine, Peers p
                 var code = ctx.Db.NewPairingCode();
                 return new { code, expires = ctx.Db.CodeExpires() };
             case "code.status": return new { expires = ctx.Db.CodeExpires() };
+            // 2.2.3: credenciamento automático
+            case "pairing.status": return ctx.Db.Pairing();
+            case "pairing.start": return ctx.Db.StartPairing();
+            case "pairing.stop": return ctx.Db.StopPairing();
+            // 2.2.3: Quick Panel desbloqueado
+            case "panel.status": return panel.Status();
+            case "machine.alias":
+                if (ctx.Db.SetAlias(a.Str("agentId"), a.Str("alias")) is { } aliasError) throw new IpcException(aliasError);
+                return true;
+            case "power.on": return await panel.PowerAsync("on", IpcJson.From<List<string>>(a?["agentIds"]), ct);
+            case "power.off": return await panel.PowerAsync("off", IpcJson.From<List<string>>(a?["agentIds"]), ct);
             case "link.preview": return BuildLinkPreview();
             case "link.export": return BuildLinkExport();
             case "collect.request":

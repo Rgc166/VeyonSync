@@ -26,6 +26,10 @@
 
     <FontFamily x:Key="IconFont">Segoe MDL2 Assets</FontFamily>
     <FontFamily x:Key="UiFont">Segoe UI</FontFamily>
+    <!-- 2.2.3 — identidade "placa de laboratório": rótulos em DIN condensada (Bahnschrift, nativa do Windows 10+)
+         e números em fonte de largura fixa, como etiqueta de patrimônio e painel de bancada. -->
+    <FontFamily x:Key="TechFont">Bahnschrift SemiCondensed, Bahnschrift, Segoe UI</FontFamily>
+    <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas, Courier New</FontFamily>
 
     <!-- Conversores compartilhados (os aplicativos também podem declarar os seus) -->
     <d:BoolVisibilityConverter x:Key="Vis"/>
@@ -135,6 +139,41 @@
         <Setter Property="HorizontalAlignment" Value="Left"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="Background" Value="{DynamicResource Surface2}"/>
+    </Style>
+
+    <!-- 2.2.3 — peças da identidade "placa de laboratório" -->
+    <!-- Rótulo de etiqueta: caixa alta, condensado, discreto. -->
+    <Style TargetType="TextBlock" x:Key="Tag">
+        <Setter Property="FontFamily" Value="{StaticResource TechFont}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+        <Setter Property="TextWrapping" Value="NoWrap"/>
+    </Style>
+    <!-- Título de seção no mesmo desenho das etiquetas. -->
+    <Style TargetType="TextBlock" x:Key="PlateTitle">
+        <Setter Property="FontFamily" Value="{StaticResource TechFont}"/>
+        <Setter Property="FontSize" Value="19"/>
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="TextWrapping" Value="NoWrap"/>
+    </Style>
+    <!-- Célula de dígito: canto quase reto e filete embaixo, como visor de senha. -->
+    <Style TargetType="Border" x:Key="DigitCell">
+        <Setter Property="Width" Value="42"/>
+        <Setter Property="Height" Value="58"/>
+        <Setter Property="Margin" Value="0,0,5,0"/>
+        <Setter Property="CornerRadius" Value="3"/>
+        <Setter Property="Background" Value="{DynamicResource Bg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+        <Setter Property="BorderThickness" Value="0,0,0,2"/>
+    </Style>
+    <!-- Placa: cartão com faixa lateral de cor (estado) em vez de borda inteira. -->
+    <Style TargetType="Border" x:Key="Plate">
+        <Setter Property="Background" Value="{DynamicResource Surface}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+        <Setter Property="BorderThickness" Value="3,0,0,0"/>
+        <Setter Property="CornerRadius" Value="4,10,10,4"/>
+        <Setter Property="Padding" Value="18"/>
+        <Setter Property="Margin" Value="0,0,12,12"/>
     </Style>
 
     <!-- Foco de teclado bem visível -->

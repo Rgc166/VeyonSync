@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -108,6 +108,82 @@ public static class ThemedDialog
         w.Loaded += (_, _) => (danger ? no : yes).Focus();
         w.ShowDialog();
         return result;
+    }
+
+    /// <summary>2.2.6 — Escreve uma mensagem para os alunos. Retorna null se cancelado.</summary>
+    public static (string Text, bool RequireAck)? ComposeMessage(string title, string message, IEnumerable<string> templates)
+    {
+        var (w, body, buttons) = Make(title, "\uE8BD", "Accent", 620);
+        body.Children.Add(Text(message));
+        var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var box = new TextBox
+        {
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 140, MaxHeight = 260, MaxLength = 2000,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontSize = 15, Margin = new Thickness(0, 4, 0, 6)
+        };
+        System.Windows.Automation.AutomationProperties.SetName(box, "Texto da mensagem");
+        foreach (var t in templates)
+        {
+            var chip = new Button { Content = t, Style = Res<Style>("GhostButton"), Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 4, 10, 4), FontSize = 12.5 };
+            chip.Click += (_, _) => { box.Text = t; box.Focus(); box.CaretIndex = box.Text.Length; };
+            chips.Children.Add(chip);
+        }
+        body.Children.Add(new TextBlock { Text = "Modelos rápidos", Style = Res<Style>("Caption"), Margin = new Thickness(0, 0, 0, 4) });
+        body.Children.Add(chips);
+        body.Children.Add(box);
+        var count = new TextBlock { Style = Res<Style>("Caption"), HorizontalAlignment = HorizontalAlignment.Right, Text = "0 / 2000" };
+        box.TextChanged += (_, _) => count.Text = $"{box.Text.Length} / 2000";
+        body.Children.Add(count);
+        var ack = new CheckBox { Content = "Exigir confirmação de leitura (o botão \"Entendi\" só libera depois de 3 segundos)", Margin = new Thickness(0, 8, 0, 0) };
+        body.Children.Add(ack);
+        (string, bool)? result = null;
+        var no = new Button { Content = "Cancelar", IsCancel = true, MinWidth = 110 };
+        var yes = new Button { Content = "Enviar mensagem", MinWidth = 150, Style = Res<Style>("PrimaryButton"), IsEnabled = false };
+        box.TextChanged += (_, _) => yes.IsEnabled = box.Text.Trim().Length > 0;
+        yes.Click += (_, _) => { result = (box.Text.Trim(), ack.IsChecked == true); w.DialogResult = true; };
+        buttons.Children.Add(no);
+        buttons.Children.Add(yes);
+        w.Loaded += (_, _) => box.Focus();
+        w.ShowDialog();
+        return result;
+    }
+
+    /// <summary>2.2.6 — Escolha entre opções (botões). Retorna o índice escolhido ou -1 se cancelado.</summary>
+    public static int Choose(string title, string message, params string[] options)
+    {
+        var (w, body, buttons) = Make(title, "\uE9CE", "Accent", 520);
+        body.Children.Add(Text(message));
+        int result = -1;
+        var no = new Button { Content = "Cancelar", IsCancel = true, MinWidth = 100 };
+        buttons.Children.Add(no);
+        for (int i = 0; i < options.Length; i++)
+        {
+            int idx = i;
+            var b = new Button { Content = options[i], MinWidth = 120, Style = Res<Style>(i == options.Length - 1 ? "PrimaryButton" : "GhostButton") };
+            b.Click += (_, _) => { result = idx; w.DialogResult = true; };
+            buttons.Children.Add(b);
+        }
+        w.ShowDialog();
+        return result;
+    }
+
+    /// <summary>2.2.6 — Confirmação com uma caixa de seleção. Ok = false se cancelado.</summary>
+    public static (bool Ok, bool Checked) ConfirmCheck(string title, string message, IEnumerable<string>? bullets, string checkText, bool checkDefault, string primary)
+    {
+        var (w, body, buttons) = Make(title, "\uE9CE", "Accent", 560);
+        body.Children.Add(Text(message));
+        foreach (var b in bullets ?? Enumerable.Empty<string>())
+            body.Children.Add(new TextBlock { Text = "•  " + b, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 0, 0, 4) });
+        var check = new CheckBox { Content = checkText, IsChecked = checkDefault, Margin = new Thickness(0, 10, 0, 0) };
+        body.Children.Add(check);
+        bool ok = false;
+        var no = new Button { Content = "Cancelar", IsCancel = true, MinWidth = 110 };
+        var yes = new Button { Content = primary, IsDefault = true, MinWidth = 130, Style = Res<Style>("PrimaryButton") };
+        yes.Click += (_, _) => { ok = true; w.DialogResult = true; };
+        buttons.Children.Add(no);
+        buttons.Children.Add(yes);
+        w.ShowDialog();
+        return (ok, check.IsChecked == true);
     }
 
     /// <summary>Pergunta um texto. Retorna null se cancelado.</summary>

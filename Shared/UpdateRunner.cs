@@ -46,6 +46,20 @@ public static class UpdateRunner
         : new Spec("Student", AppInfo.StudentService, "VeyonSync.Student.exe", "VeyonSync.Student.App", Path.Combine(AppInfo.ProgramRoot, "Student"), AppInfo.StudentData);
 
     public static string RunnerDir(Spec s) => Path.Combine(s.DataDir, "update-runner");
+
+    /// <summary>
+    /// true quando outra instalação está em andamento (o atualizador auxiliar segura o update.lock).
+    /// Um update.lock esquecido por um processo que morreu não conta: o arquivo existe, mas abre.
+    /// </summary>
+    public static bool IsApplying(Spec s)
+    {
+        var f = LockFile(s);
+        if (!File.Exists(f)) return false;
+        try { using var probe = new FileStream(f, FileMode.Open, FileAccess.ReadWrite, FileShare.None); return false; }
+        catch (FileNotFoundException) { return false; }
+        catch (IOException) { return true; }
+        catch (UnauthorizedAccessException) { return true; }
+    }
     public static string ResultFile(Spec s) => Path.Combine(s.DataDir, "release-result.json");
     public static string LockFile(Spec s) => Path.Combine(s.DataDir, "update.lock");
 
@@ -175,6 +189,12 @@ public static class UpdateRunner
         {
             try { p.Kill(true); p.WaitForExit(5000); log("Interface fechada para atualizar."); } catch (Exception) { }
         }
+        // 2.2.3: o Quick Panel mora na pasta App do professor; precisa sair para os arquivos serem trocados.
+        if (s.Role == "Teacher")
+            foreach (var p in Process.GetProcessesByName(AppInfo.PanelProcess))
+            {
+                try { p.Kill(true); p.WaitForExit(5000); log("Quick Panel fechado para atualizar (volta no próximo login)."); } catch (Exception) { }
+            }
     }
 
     static bool StartAndConfirm(Spec s, string version, Action<string> log)

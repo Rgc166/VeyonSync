@@ -22,6 +22,11 @@ public static class AppInfo
     public const string StudentService = "VeyonSyncStudent";
     public const string TeacherPipe = "VeyonSync.Teacher.v2";
     public const string StudentPipe = "VeyonSync.Student.v2";
+    // 2.2.3: canal SOMENTE LEITURA do Quick Panel (usuário local comum). Sem códigos, tokens, IP, MAC ou usuário.
+    public const string TeacherStatusPipe = "VeyonSync.Teacher.Status.v1";
+    public const string PanelProcess = "VeyonSync.Teacher.Panel";
+    /// <summary>Módulos do Toolkit: uma pasta por plugin, com plugin.json.</summary>
+    public static string PluginsRoot => Path.Combine(DataRoot, "Plugins");
 
     public static string DataRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "VeyonSync");
     public static string TeacherData => Path.Combine(DataRoot, "Teacher");

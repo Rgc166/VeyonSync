@@ -254,6 +254,17 @@ public sealed class LinkPreview
     public List<string> Warnings { get; set; } = new();
 }
 
+/// <summary>2.2.3 — estado do credenciamento automático (resposta de pairing.status/start/stop).</summary>
+public sealed class PairingInfo
+{
+    public bool Active { get; set; }
+    public string? Code { get; set; }
+    public DateTimeOffset? Expires { get; set; }
+    public int EnrolledInSession { get; set; }
+    public string? LastMachine { get; set; }
+    public DateTimeOffset? LastAt { get; set; }
+}
+
 // ----------- STD -----------
 public sealed class StudentStatus
 {

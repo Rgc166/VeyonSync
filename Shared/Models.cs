@@ -2,7 +2,7 @@ namespace VeyonSync.Shared;
 
 // Campos novos são opcionais no fim dos records: agentes e professores da Etapa 1 continuam compatíveis.
 public record PairRequest(string Code, string AgentId, string Lab, string MachineName,
-    string? Position = null, string? AgentVersion = null, string? ReceiverId = null);
+    string? Position = null, string? AgentVersion = null, string? ReceiverId = null, string? Alias = null);
 
 public record PairResponse(string Token, string Lab, string? TeacherName = null, string? ReceiverId = null,
     string? UpdatePublicKey = null);

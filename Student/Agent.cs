@@ -351,8 +351,12 @@ public sealed class Agent
         };
     }
 
-    public async Task<PairOutcome> PairAsync(string position, string code, CancellationToken ct)
+    public async Task<PairOutcome> PairAsync(string position, string code, CancellationToken ct, string? alias = null)
     {
+        // 2.2.3: alias opcional (ex.: LAB-01). Professores anteriores à 2.2.3 ignoram o campo.
+        alias = string.IsNullOrWhiteSpace(alias) ? null : alias.Trim().ToUpperInvariant();
+        if (alias != null && (alias.Length > 32 || !System.Text.RegularExpressions.Regex.IsMatch(alias, "^[A-Z0-9][A-Z0-9_-]*$")))
+            return new PairOutcome { Ok = false, Message = "Alias inválido. Use letras, números e hífen (ex.: LAB-01), até 32 caracteres." };
         var cfg = AgentConfig.Load();
         if (cfg.LinkImportedAt == null && string.IsNullOrEmpty(cfg.TeacherCertSha256) && cfg.TeacherUrl.Contains("professor-lab-a", StringComparison.OrdinalIgnoreCase) && cfg.Lab == "A")
             return new PairOutcome { Ok = false, Message = "Importe primeiro o arquivo de ligação (.vsync) do laboratório." };
@@ -366,7 +370,7 @@ public sealed class Agent
         try
         {
             var r = await Client(cfg).PostAsJsonAsync(Base(cfg) + "/api/pair",
-                new PairRequest(code, cfg.AgentId, cfg.Lab, Environment.MachineName, pos, AppInfo.Version, cfg.ReceiverId), ct);
+                new PairRequest(code, cfg.AgentId, cfg.Lab, Environment.MachineName, pos, AppInfo.Version, cfg.ReceiverId, alias), ct);
             if (!r.IsSuccessStatusCode) return new PairOutcome { Ok = false, Message = await ErrorText(r, ct) };
             p = await r.Content.ReadFromJsonAsync<PairResponse>(ct);
             if (p == null) return new PairOutcome { Ok = false, Message = "Resposta vazia do professor." };

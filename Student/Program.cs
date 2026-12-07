@@ -73,5 +73,6 @@ b.Services.AddSingleton<Agent>();
 b.Services.AddSingleton<UpdateAgent>();
 b.Services.AddSingleton(sp => new ReleaseService("Student", m => sp.GetRequiredService<ILogger<ReleaseService>>().LogInformation("{M}", m)));
 b.Services.AddHostedService<AgentWorker>();
+b.Services.AddHostedService<CommandLoop>(); // 2.2.5: comandos do professor (consulta aberta com o THC)
 b.Build().Run();
 return 0;

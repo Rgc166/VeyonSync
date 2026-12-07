@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 2.2.6 — Janelas para o aluno (mensagem grande do professor e aviso de arquivo recebido).
+       Aberto pelo serviço do STD DENTRO da sessão do aluno, como o próprio usuário e SEM elevação (asInvoker).
+       Publicado na mesma pasta da interface do STD (Student\App). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>VeyonSync.Student.Notify</AssemblyName>
+    <RootNamespace>VeyonSync.StudentNotify</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>Veyon Sync STD</Product>
+    <AssemblyTitle>Veyon Sync STD — Avisos do professor</AssemblyTitle>
+    <ApplicationIcon Condition="Exists('..\assets\icons\std.ico')">..\assets\icons\std.ico</ApplicationIcon>
+  </PropertyGroup>
+</Project>

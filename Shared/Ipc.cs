@@ -20,7 +20,9 @@ public sealed class IpcResponse
     public JsonNode? Data { get; set; }
 }
 
-public sealed class IpcException(string message) : Exception(message);
+public class IpcException(string message) : Exception(message);
+/// <summary>O pipe administrativo recusou a conexão (processo sem elevação).</summary>
+public sealed class IpcAccessDeniedException() : IpcException("Acesso negado ao serviço: abra o aplicativo como administrador.");
 
 public static class IpcJson
 {
@@ -82,14 +84,26 @@ public static class Ipc
         return Encoding.UTF8.GetString(buf);
     }
 
+    /// <param name="localUsers">
+    /// 2.2.3: false (padrão) = pipe administrativo, como sempre. true = pipe de consulta para o usuário que está
+    /// sentado no computador (sessão interativa), sem exigir elevação; acesso pela rede é negado. Quem liga com
+    /// true deve entregar um handler que só lê e não devolve nada sensível.
+    /// </param>
     public static async Task RunServerAsync(string pipeName, Func<IpcRequest, CancellationToken, Task<object?>> handler,
-        Action<string> log, CancellationToken ct)
+        Action<string> log, CancellationToken ct, bool localUsers = false)
     {
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
             PipeAccessRights.FullControl, AccessControlType.Allow));
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
             PipeAccessRights.FullControl, AccessControlType.Allow));
+        if (localUsers)
+        {
+            security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null),
+                PipeAccessRights.FullControl, AccessControlType.Deny));
+            security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.InteractiveSid, null),
+                PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        }
 
         while (!ct.IsCancellationRequested)
         {
@@ -107,17 +121,17 @@ public static class Ipc
             }
             try { await pipe.WaitForConnectionAsync(ct); }
             catch (OperationCanceledException) { pipe.Dispose(); break; }
-            _ = Task.Run(() => ServeAsync(pipe, handler, log, ct), ct);
+            _ = Task.Run(() => ServeAsync(pipe, handler, log, ct, localUsers), ct);
         }
     }
 
     static async Task ServeAsync(NamedPipeServerStream pipe, Func<IpcRequest, CancellationToken, Task<object?>> handler,
-        Action<string> log, CancellationToken ct)
+        Action<string> log, CancellationToken ct, bool localUsers = false)
     {
         using (pipe)
         {
-            bool admin = false;
-            try
+            bool admin = localUsers; // pipe de consulta: a ACL já decidiu quem entra
+            if (!localUsers) try
             {
                 pipe.RunAsClient(() =>
                 {
@@ -172,7 +186,7 @@ public static class Ipc
                 TokenImpersonationLevel.Impersonation);
             try { await pipe.ConnectAsync(3000, cts.Token); }
             catch (TimeoutException) { throw new IpcException("Serviço indisponível: o serviço do Veyon Sync não está em execução."); }
-            catch (UnauthorizedAccessException) { throw new IpcException("Acesso negado ao serviço: abra o aplicativo como administrador."); }
+            catch (UnauthorizedAccessException) { throw new IpcAccessDeniedException(); }
             var req = new IpcRequest { Cmd = cmd, Args = args == null ? null : IpcJson.ToNode(args) as JsonObject };
             await WriteAsync(pipe, JsonSerializer.Serialize(req, IpcJson.Options), cts.Token);
             var text = await ReadAsync(pipe, cts.Token) ?? throw new IpcException("O serviço encerrou a conexão.");

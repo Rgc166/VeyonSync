@@ -11,6 +11,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
+    <!-- 2.2.4: SQLite nativo corrigido (GHSA-2m69-gcr7-jv3q afeta até 2.1.11). Mesma linha 2.x do Microsoft.Data.Sqlite 10. -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
     <ProjectReference Include="../Shared/Shared.csproj" />
   </ItemGroup>
